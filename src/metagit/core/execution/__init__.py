@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Execution aggregate models and pure state transitions."""
+"""Execution aggregate models, transitions, and the execution service."""
 
 from metagit.core.execution.models import (
     SCHEMA_VERSION,
@@ -18,11 +18,15 @@ from metagit.core.execution.transitions import (
     verified_progress,
 )
 
+# service.py imports the names above from this package, so this import stays last.
+from metagit.core.execution.service import ExecutionService  # isort: skip
+
 __all__ = [
     "SCHEMA_VERSION",
     "Execution",
     "ExecutionEvent",
     "ExecutionObjective",
+    "ExecutionService",
     "ExecutionState",
     "ObjectiveState",
     "ProgressSnapshot",
