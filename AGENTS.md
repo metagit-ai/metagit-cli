@@ -66,6 +66,10 @@ Large umbrellas (500+ repos): keep `.metagit.yml` on disk. Use search + paged pa
 | Context compile | `metagit context compile --project P --repo R [--component NAME] [--depth N] --json` |
 | Components (RFC-0026–0032) | Nested `repos[].components[]`; `metagit component list|show|resolve|graph|detect|init`; `metagit claim declare --component`; `metagit project derived create --from P/R/C`; MCP `metagit_component_*` / `metagit_claim_*`; `metagit config validate` · [docs/concepts/components.md](docs/concepts/components.md) |
 | Context switch | `metagit context switch <project> [<repo>]` · `--json` · MCP `metagit_context_switch` |
+| Session notes | `metagit session update --project P --agent-notes "..."` · `metagit context session update` |
+| Workspace state snapshot | `metagit workspace state snapshot` · `metagit workspace state restore SNAPSHOT_ID` |
+| Repo impact | `metagit repo impact --project P --json` |
+| Upstream scan | `metagit upstream scan "blocker" --json` |
 | Nav (human) | `metagit nav` / `navigate` [--all] [--unmanaged] [--print-path] |
 | Semantic ownership | `metagit semantic declare` · `metagit semantic owners` · `metagit semantic conflicts` |
 | Merge orchestration | `metagit merge enqueue` · `metagit merge integrate` · `metagit merge status` |

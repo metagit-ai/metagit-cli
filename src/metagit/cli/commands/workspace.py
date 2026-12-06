@@ -9,6 +9,7 @@ import click
 
 from metagit.cli.commands.project_repo import execute_repo_select
 from metagit.cli.commands.workspace_import import workspace_import
+from metagit.cli.commands.workspace_state import workspace_state_group
 from metagit.cli.json_output import (
     emit_json,
     exit_on_catalog_mutation,
@@ -847,3 +848,4 @@ def workspace_select(ctx: click.Context, project: str = None, repo_name: str | N
 
 
 workspace.add_command(workspace_import, name="import")
+workspace.add_command(workspace_state_group)

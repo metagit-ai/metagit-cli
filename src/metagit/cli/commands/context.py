@@ -13,6 +13,7 @@ from typing import Any
 
 import click
 
+from metagit.cli.commands.session import session_update_cmd
 from metagit.cli.exit_codes import EXIT_NO_WORKSPACE
 from metagit.cli.json_output import emit_json
 from metagit.cli.shell_completion import (
@@ -338,6 +339,9 @@ def compile_cmd(
 @context.group("session")
 def session_group() -> None:
     """Session lifecycle and bootstrap commands."""
+
+
+session_group.add_command(session_update_cmd)
 
 
 @session_group.command("begin")

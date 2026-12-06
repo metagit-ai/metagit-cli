@@ -17,6 +17,7 @@ Use this skill before risky or cross-repo modifications.
 
 ## Commands
 
+- `metagit repo impact --project <name> --json` for manifest dependency edges
 - `metagit workspace select --project <name>`
 - MCP `metagit_cross_project_dependencies` with `source_project` and `dependency_types` before large cross-project edits
 - MCP `metagit_project_context_switch` to bound scope to one workspace project

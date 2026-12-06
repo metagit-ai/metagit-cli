@@ -15,9 +15,17 @@ Use this skill when the current repo does not appear to contain the full fix and
 - Shared infrastructure definitions causing local failures
 - CI pipeline breakages tied to upstream templates/workflows
 
-## Local Script Wrapper (Use First)
+## CLI
 
-Use this token-efficient wrapper for upstream discovery tasks:
+```bash
+metagit upstream scan "blocker text" --preset terraform --json -c .metagit.yml
+```
+
+Presets: `terraform`, `docker`, `infra`, `ci`. The command is read-only.
+
+## Local Script Wrapper
+
+The same ranking is available without the CLI:
 - `./scripts/upstream-scan.sh [root_path] "<query>" [preset] [max_results]`
 
 Output format:

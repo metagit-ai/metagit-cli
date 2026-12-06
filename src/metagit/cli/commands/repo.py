@@ -7,12 +7,16 @@ from pathlib import Path
 
 import click
 
+from metagit.cli.commands.session import load_manifest_roots
 from metagit.cli.json_output import emit_json
 from metagit.core.appconfig.models import AppConfig
 from metagit.core.config.composed_view import list_repos
 from metagit.core.config.manager import MetagitConfigManager
+from metagit.core.mcp.services.cross_project_dependencies import CrossProjectDependencyService
 from metagit.core.repo.materialize import RepoMaterializeService
 from metagit.core.workspace.root_resolver import resolve_workspace_root
+
+_DEPENDENCY_TYPES = ("declared", "imports", "shared_config", "url_match", "ref", "manual")
 
 
 @click.group(name="repo")
@@ -94,5 +98,60 @@ def repo_materialize(
             click.echo(f"Materialized {result.name} [{result.identity}]")
             if result.mount_path:
                 click.echo(f"  path: {result.mount_path}")
+    if not result.ok:
+        raise SystemExit(1)
+
+
+@repo_group.command("impact")
+@click.option("--project", "-p", "source_project", required=True, help="Project to measure from")
+@click.option("--depth", type=click.IntRange(min=1), default=2, show_default=True)
+@click.option(
+    "--dependency-type",
+    "dependency_types",
+    multiple=True,
+    type=click.Choice(_DEPENDENCY_TYPES),
+    help="Edge type to include. Repeat to select more than one.",
+)
+@click.option("--include-external", is_flag=True, default=False, help="Keep edges that leave the workspace")
+@click.option("--config", "-c", "config_path", default=".metagit.yml", show_default=True, help="Path to .metagit.yml")
+@click.option("--json", "as_json", is_flag=True, default=False, help="Print JSON for agents")
+@click.pass_context
+def repo_impact_cmd(
+    ctx: click.Context,
+    source_project: str,
+    depth: int,
+    dependency_types: tuple[str, ...],
+    include_external: bool,
+    config_path: str,
+    as_json: bool,
+) -> None:
+    """Map repositories reached from a project. Does not change git state.
+
+    CLI form of MCP ``metagit_cross_project_dependencies``. Symbol-level blast
+    radius still comes from GitNexus; this command reports manifest edges.
+    """
+    config, sync_root, _session_root = load_manifest_roots(ctx, config_path)
+    result = CrossProjectDependencyService().map_dependencies(
+        config=config,
+        workspace_root=sync_root,
+        source_project=source_project,
+        dependency_types=list(dependency_types) or None,
+        depth=depth,
+        include_external_repos=include_external,
+    )
+    if as_json:
+        emit_json(result)
+    elif result.ok and result.impact_summary is not None:
+        summary = result.impact_summary
+        click.echo(
+            f"source={result.source_project} risk={summary.risk} "
+            f"edges={summary.edge_count} projects={len(summary.affected_projects)}"
+        )
+        for name in summary.affected_projects:
+            click.echo(f"project\t{name}")
+        for note in summary.notes:
+            click.echo(f"note\t{note}")
+    else:
+        click.echo(f"Error: {result.error or 'impact failed'}", err=True)
     if not result.ok:
         raise SystemExit(1)

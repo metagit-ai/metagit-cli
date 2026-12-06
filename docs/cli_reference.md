@@ -31,11 +31,14 @@ This page contains the auto-generated documentation for the `metagit` command-li
 - **Campaigns (active gate):** `metagit_campaign_status` (paged overlay summary), `metagit_campaign_board_sync` (Azure Boards WIT, `dry_run` first), `metagit_campaign_context`. Do not return the frozen `_campaigns/*.yml` document to the model.
 - **Organization index (active gate):** `metagit_org_index` (`organization`, optional `refresh`/`full`), `metagit_org_search` (query/language/topic/has/stale_days), `metagit_org_repo_get`, `metagit_graph_neighbors`, `metagit_org_repo_materialize` (`confirm: true` unless `dry_run`). CLI: `metagit org index github`, `metagit org search`, `metagit graph neighbors`, `metagit repo materialize`. Observations stay in `~/.metagit/indexes/github/`; curated edges stay in `.metagit.yml` `graph`. See [org-index.md](reference/org-index.md).
 - **Prompts capability:** `prompts/list` and `prompts/get` (names like `workspace/session-start`) mirror prompt resources.
-- **Project context (active gate):**
+- **Project context (active gate):** <!-- modality:session_update --> <!-- modality:workspace_state_snapshot -->
   - `metagit_project_context_switch` — set active workspace project; return repo branch/dirty summary, safe env exports (`METAGIT_*`), and restored session fields from `.metagit/sessions/<project>.json`.
-  - `metagit_session_update` — persist `agent_notes`, `recent_repos`, and non-secret `env_overrides` before switching away.
-  - `metagit_workspace_state_snapshot` — write a git-state manifest to `.metagit/snapshots/<id>.json` (not a file copy).
-  - `metagit_workspace_state_restore` — reload snapshot metadata and optionally re-run context switch; does **not** reset git branches or uncommitted changes.
+  - `metagit_session_update` — persist `agent_notes`, `recent_repos`, and non-secret `env_overrides` before switching away. CLI: `metagit session update --project P --agent-notes "..."` (also `metagit context session update`).
+  - `metagit_workspace_state_snapshot` — write a git-state manifest to `.metagit/snapshots/<id>.json` (not a file copy). CLI: `metagit workspace state snapshot --json`.
+  - `metagit_workspace_state_restore` — reload snapshot metadata and optionally re-run context switch; does **not** reset git branches or uncommitted changes. CLI: `metagit workspace state restore SNAPSHOT_ID`.
+- **Upstream and repo impact:** <!-- modality:upstream_scan --> <!-- modality:repo_impact -->
+  - `metagit_upstream_hints` ranks managed repositories for a blocker string. CLI: `metagit upstream scan "blocker text" [--preset terraform|docker|infra|ci] --json` also returns file hits.
+  - `metagit_cross_project_dependencies` maps manifest edges from a source project. CLI: `metagit repo impact --project P --json`.
 
 ## Workspace configuration
 

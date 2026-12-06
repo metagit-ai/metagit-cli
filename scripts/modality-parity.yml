@@ -1030,4 +1030,116 @@ features:
           - path: skills/metagit-workspace-scope/SKILL.md
             contains: "modality:managed_repo_search"
 
+  - id: session_update
+    description: Persist project session notes from the CLI and MCP
+    service: metagit.core.mcp.services.project_context.ProjectContextService
+    reference_doc: docs/cli_reference.md
+    surfaces:
+      cli:
+        markers:
+          - path: src/metagit/cli/commands/session.py
+            contains: 'command("update")'
+      mcp:
+        markers:
+          - path: src/metagit/core/mcp/runtime.py
+            contains: metagit_session_update
+          - path: src/metagit/core/mcp/tool_registry.py
+            contains: metagit_session_update
+      documentation:
+        markers:
+          - path: docs/cli_reference.md
+            contains: "modality:session_update"
+          - path: docs/agents.md
+            contains: "modality:session_update"
+      skills:
+        markers:
+          - path: skills/metagit-cli/SKILL.md
+            contains: "modality:session_update"
+          - path: skills/metagit-control-center/SKILL.md
+            contains: "modality:session_update"
+
+  - id: workspace_state_snapshot
+    description: Save and restore workspace session snapshots without changing git state
+    service: metagit.core.mcp.services.workspace_snapshot.WorkspaceSnapshotService
+    reference_doc: docs/cli_reference.md
+    surfaces:
+      cli:
+        markers:
+          - path: src/metagit/cli/commands/workspace_state.py
+            contains: 'command("snapshot")'
+      mcp:
+        markers:
+          - path: src/metagit/core/mcp/runtime.py
+            contains: metagit_workspace_state_snapshot
+          - path: src/metagit/core/mcp/tool_registry.py
+            contains: metagit_workspace_state_snapshot
+      documentation:
+        markers:
+          - path: docs/cli_reference.md
+            contains: "modality:workspace_state_snapshot"
+          - path: docs/agents.md
+            contains: "modality:workspace_state_snapshot"
+      skills:
+        markers:
+          - path: skills/metagit-cli/SKILL.md
+            contains: "modality:workspace_state_snapshot"
+          - path: skills/metagit-control-center/SKILL.md
+            contains: "modality:workspace_state_snapshot"
+
+  - id: upstream_scan
+    description: Rank managed repositories and file hits for an upstream blocker
+    service: metagit.core.mcp.services.upstream_hints.UpstreamHintService
+    reference_doc: docs/cli_reference.md
+    surfaces:
+      cli:
+        markers:
+          - path: src/metagit/cli/commands/upstream.py
+            contains: 'command("scan")'
+      mcp:
+        markers:
+          - path: src/metagit/core/mcp/runtime.py
+            contains: metagit_upstream_hints
+          - path: src/metagit/core/mcp/tool_registry.py
+            contains: metagit_upstream_hints
+      documentation:
+        markers:
+          - path: docs/cli_reference.md
+            contains: "modality:upstream_scan"
+          - path: docs/agents.md
+            contains: "modality:upstream_scan"
+      skills:
+        markers:
+          - path: skills/metagit-cli/SKILL.md
+            contains: "modality:upstream_scan"
+          - path: skills/metagit-upstream-scan/SKILL.md
+            contains: "modality:upstream_scan"
+
+  - id: repo_impact
+    description: Map manifest dependency edges from a source project
+    service: metagit.core.mcp.services.cross_project_dependencies.CrossProjectDependencyService
+    reference_doc: docs/cli_reference.md
+    surfaces:
+      cli:
+        markers:
+          - path: src/metagit/cli/commands/repo.py
+            contains: 'command("impact")'
+      mcp:
+        markers:
+          - path: src/metagit/core/mcp/runtime.py
+            contains: metagit_cross_project_dependencies
+          - path: src/metagit/core/mcp/tool_registry.py
+            contains: metagit_cross_project_dependencies
+      documentation:
+        markers:
+          - path: docs/cli_reference.md
+            contains: "modality:repo_impact"
+          - path: docs/agents.md
+            contains: "modality:repo_impact"
+      skills:
+        markers:
+          - path: skills/metagit-cli/SKILL.md
+            contains: "modality:repo_impact"
+          - path: skills/metagit-repo-impact/SKILL.md
+            contains: "modality:repo_impact"
+
 

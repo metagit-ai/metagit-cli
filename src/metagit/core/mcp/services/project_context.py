@@ -49,6 +49,7 @@ class ProjectContextService:
         restore_session: bool = True,
         save_previous: bool = True,
         primary_repo: Optional[str] = None,
+        session_root: Optional[str] = None,
     ) -> ProjectContextBundle:
         """Switch to a workspace project and return a context bundle."""
         project = self._find_project(config=config, project_name=project_name)
@@ -60,7 +61,7 @@ class ProjectContextService:
                 workspace_root=workspace_root,
             )
 
-        store = SessionStore(workspace_root=workspace_root)
+        store = SessionStore(workspace_root=session_root or workspace_root)
         prior_meta = store.get_workspace_meta()
         if save_previous and prior_meta.active_project:
             prior_session = store.get_project_session(project_name=prior_meta.active_project)
@@ -74,6 +75,7 @@ class ProjectContextService:
             setup_env=setup_env,
             restore_session=restore_session,
             primary_repo=primary_repo,
+            session_root=session_root,
         )
         store.set_active_project(project_name=project_name)
         return bundle
@@ -122,9 +124,10 @@ class ProjectContextService:
         setup_env: bool,
         restore_session: bool,
         primary_repo: Optional[str],
+        session_root: Optional[str] = None,
     ) -> ProjectContextBundle:
         """Build a project context bundle without updating active project."""
-        store = SessionStore(workspace_root=workspace_root)
+        store = SessionStore(workspace_root=session_root or workspace_root)
         rows = self._index.build_index(config=config, workspace_root=workspace_root)
         project_rows = [row for row in rows if row["project_name"] == project_name]
         inspect_truncated = len(project_rows) > _INSPECT_LIMIT

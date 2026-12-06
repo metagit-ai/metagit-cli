@@ -4,7 +4,7 @@ Master index of user-facing Metagit capabilities across **CLI**, **MCP**, **Web*
 
 - **Source of truth:** [`scripts/modality-parity.yml`](https://github.com/metagit-ai/metagit-cli/blob/main/scripts/modality-parity.yml) (validated in `task qa:prepush`)
 - **Registry version:** 1
-- **Features tracked:** 40
+- **Features tracked:** 44
 
 When you add or change a backend feature:
 
@@ -60,6 +60,10 @@ See [Agent profile](agent-profile.md), [Campaigns](campaigns.md), and [Metagit a
 | `component_detect` | Detect filesystem component candidates and init one draft | yes | yes | yes | yes | — | [components.md](../concepts/components.md) |
 | `nav_flattened` | Human FuzzyFinder nav --all / --print-path (agents use catalog + search --path-only) | yes | — | — | yes | yes | [cli_reference.md](../cli_reference.md) |
 | `managed_repo_search` | Managed repo search and single-path resolve (CLI --path-only, MCP path_only) | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
+| `session_update` | Persist project session notes from the CLI and MCP | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
+| `workspace_state_snapshot` | Save and restore workspace session snapshots without changing git state | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
+| `upstream_scan` | Rank managed repositories and file hits for an upstream blocker | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
+| `repo_impact` | Map manifest dependency edges from a source project | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
 <!-- registry:table:end -->
 
 ## Surface legend
