@@ -93,11 +93,14 @@ def test_execution_create_show_pause_resume_events() -> None:
                 standalone_mode=False,
             )
 
+        service = ExecutionService(str(root.resolve()))
+        rejected = service.transition(execution_id, "completed", actor="user")
+        assert isinstance(rejected, ValueError)
+
         still_draft = _invoke(runner, root, ["execution", "show", "--id", execution_id, "--json"])
         assert still_draft.exit_code == 0, still_draft.output
         assert json.loads(still_draft.output)["state"] == "draft"
 
-        service = ExecutionService(str(root.resolve()))
         for target in ("initializing", "planning", "ready", "running"):
             moved = service.transition(execution_id, target, actor="user")
             assert not isinstance(moved, Exception), moved
@@ -128,6 +131,7 @@ def test_execution_create_show_pause_resume_events() -> None:
         assert "execution.created" in names
         assert "execution.paused" in names
         assert "execution.resumed" in names
+        assert "execution.completed" not in names
 
         listed = _invoke(runner, root, ["execution", "list", "--json"])
         assert listed.exit_code == 0, listed.output

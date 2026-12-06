@@ -24,6 +24,6 @@ metagit execution pause --id ID
 metagit execution resume --id ID
 ```
 
-`status` prints the execution id, state, profile, and verified progress. `status` and `events` only read the record. `pause` succeeds only from `running`. `resume` succeeds only from `paused`. This group cannot move an execution to `running` or `completed`.
+`status` prints the execution id, state, profile, and verified progress. `status` and `events` only read the record. `pause` succeeds only from `running`. `resume` succeeds only from `paused` and moves that execution to `running`. This group cannot move an execution to `completed`.
 
 Records are written under `.metagit/executions/` at the manifest root.
