@@ -145,7 +145,10 @@ def locked_event_log(
         path.parent.mkdir(parents=True, exist_ok=True)
         path.touch()
     mode = "r+" if exclusive else "r"
-    with path.open(mode, encoding="utf-8") as handle:
+    # newline="\n" keeps CR LF in the string so a later ftruncate uses the
+    # on-disk byte length. The default text mode turns CR LF into LF and the
+    # truncate then leaves a bare CR.
+    with path.open(mode, encoding="utf-8", newline="\n") as handle:
         _flock(handle, exclusive=exclusive)
         try:
             yield handle
@@ -273,7 +276,7 @@ def _quarantine_corrupt_tail(handle: IO[str], path: Path, text: str, kept: str, 
 def _append_corrupt(path: Path, line: str) -> None:
     """Append one quarantined line."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+", encoding="utf-8") as handle:
+    with path.open("a+", encoding="utf-8", newline="\n") as handle:
         _flock(handle, exclusive=True)
         try:
             handle.seek(0, os.SEEK_END)

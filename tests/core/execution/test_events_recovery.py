@@ -219,7 +219,7 @@ def test_list_events_quarantines_a_final_non_event(tmp_path: Path) -> None:
     path = events_file(session, "EX-1")
     bad = '{"event_id": "not-an-event"}'
     before = path.read_bytes()
-    path.write_text(path.read_text(encoding="utf-8") + bad + "\n", encoding="utf-8")
+    path.write_bytes(before + (bad + "\n").encode("utf-8"))
     inode = path.stat().st_ino
     listed = store.list_events()
     assert isinstance(listed, list)
@@ -227,6 +227,20 @@ def test_list_events_quarantines_a_final_non_event(tmp_path: Path) -> None:
     assert store.quarantine() == [bad]
     assert path.read_bytes() == before
     assert path.stat().st_ino == inode
+
+
+def test_list_events_keeps_a_crlf_prefix(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    store = ExecutionEventStore(session, "EX-1")
+    assert isinstance(store.append(_event(event_id="evt-1")), ExecutionEvent)
+    path = events_file(session, "EX-1")
+    original = path.read_bytes().replace(b"\n", b"\r\n")
+    path.write_bytes(original + b'{"event_id": "not-an-event"}\r\n')
+    listed = store.list_events()
+    assert isinstance(listed, list)
+    assert [item.event_id for item in listed] == ["evt-1"]
+    assert path.read_bytes() == original
+    assert original.endswith(b"\r\n")
 
 
 def test_list_events_rejects_a_foreign_schema_before_replay(tmp_path: Path) -> None:
