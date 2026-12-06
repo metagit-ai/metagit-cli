@@ -9,7 +9,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from metagit.core.execution.models import Execution
+from metagit.core.execution.models import Execution, ensure_execution_record
 from metagit.core.execution.paths import manifest_file
 
 
@@ -22,9 +22,10 @@ class ManifestStore:
     def save(self, execution: Execution) -> None | Exception:
         """Atomically replace the manifest with ``execution``."""
         try:
+            checked = ensure_execution_record(execution.model_dump(mode="json"))
             path = self._path
             path.parent.mkdir(parents=True, exist_ok=True)
-            raw = (json.dumps(execution.model_dump(mode="json"), indent=2) + "\n").encode("utf-8")
+            raw = (json.dumps(checked.model_dump(mode="json"), indent=2) + "\n").encode("utf-8")
             file_descriptor, temporary_name = tempfile.mkstemp(
                 dir=path.parent,
                 prefix=f".{path.name}.",

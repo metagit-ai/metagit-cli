@@ -6,6 +6,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+from pydantic import ValidationError
+
 from metagit.core.execution import SCHEMA_VERSION, Execution, ExecutionEvent
 from metagit.core.execution.events import ExecutionEventStore
 from metagit.core.execution.paths import (
@@ -95,9 +98,19 @@ def test_duplicate_event_id_returns_existing_event(tmp_path: Path) -> None:
 def test_append_rejects_schema_version_other_than_locked(tmp_path: Path) -> None:
     session = str(tmp_path)
     store = ExecutionEventStore(session, "EX-1")
-    result = store.append(_event(schema_version="0.9.0"))
+    with pytest.raises(ValidationError):
+        _event(schema_version="0.9.0")
+    dumped = _event().model_dump()
+    dumped["schema_version"] = "0.9.0"
+    bypassed = ExecutionEvent.model_construct(**dumped)
+    result = store.append(bypassed)
     assert isinstance(result, Exception)
     assert SCHEMA_VERSION in str(result)
+    assert not events_file(session, "EX-1").exists()
+    secret = _event().model_dump()
+    secret["payload"] = {"nested": {"api_key": "hidden"}}
+    rejected = store.append(ExecutionEvent.model_construct(**secret))
+    assert isinstance(rejected, Exception)
     assert not events_file(session, "EX-1").exists()
 
 
@@ -158,3 +171,89 @@ def test_manifest_loads_after_atomic_save(tmp_path: Path) -> None:
     assert replaced.state == "initializing"
     assert replaced.original_goal == "ship the framework"
     assert list(path.parent.glob("*.tmp")) == []
+
+
+def test_append_repairs_a_complete_event_missing_its_newline(tmp_path: Path) -> None:
+    """A finished JSON object with no newline stays readable after the next append."""
+    session = str(tmp_path)
+    store = ExecutionEventStore(session, "EX-1")
+    assert isinstance(store.append(_event(event_id="evt-1")), ExecutionEvent)
+    path = events_file(session, "EX-1")
+    path.write_text(path.read_text(encoding="utf-8").rstrip("\n"), encoding="utf-8")
+    assert not path.read_text(encoding="utf-8").endswith("\n")
+    appended = store.append(_event(event_id="evt-2", event="execution.started"))
+    assert isinstance(appended, ExecutionEvent)
+    assert appended.event_id == "evt-2"
+    listed = store.list_events()
+    assert isinstance(listed, list)
+    assert [item.event_id for item in listed] == ["evt-1", "evt-2"]
+    raw = path.read_text(encoding="utf-8")
+    assert raw.endswith("\n")
+    lines = [line for line in raw.splitlines() if line.strip()]
+    assert [json.loads(line)["event_id"] for line in lines] == ["evt-1", "evt-2"]
+
+
+def test_append_leaves_a_non_event_tail_unchanged(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    store = ExecutionEventStore(session, "EX-1")
+    assert isinstance(store.append(_event(event_id="evt-1")), ExecutionEvent)
+    path = events_file(session, "EX-1")
+    bad = '{"event_id": "evt-x"}'
+    path.write_text(path.read_text(encoding="utf-8") + bad, encoding="utf-8")
+    before = path.read_text(encoding="utf-8")
+    assert not before.endswith("\n")
+    rejected = store.append(_event(event_id="evt-2", event="execution.started"))
+    assert isinstance(rejected, Exception)
+    assert path.read_text(encoding="utf-8") == before
+    listed = store.list_events()
+    assert isinstance(listed, list)
+    assert [item.event_id for item in listed] == ["evt-1"]
+    assert store.quarantine() == [bad]
+    assert "evt-x" not in path.read_text(encoding="utf-8")
+
+
+def test_list_events_quarantines_a_final_non_event(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    store = ExecutionEventStore(session, "EX-1")
+    assert isinstance(store.append(_event(event_id="evt-1")), ExecutionEvent)
+    path = events_file(session, "EX-1")
+    bad = '{"event_id": "not-an-event"}'
+    before = path.read_bytes()
+    path.write_text(path.read_text(encoding="utf-8") + bad + "\n", encoding="utf-8")
+    inode = path.stat().st_ino
+    listed = store.list_events()
+    assert isinstance(listed, list)
+    assert [item.event_id for item in listed] == ["evt-1"]
+    assert store.quarantine() == [bad]
+    assert path.read_bytes() == before
+    assert path.stat().st_ino == inode
+
+
+def test_list_events_rejects_a_foreign_schema_before_replay(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    store = ExecutionEventStore(session, "EX-1")
+    first = store.append(_event(event_id="evt-1"))
+    assert isinstance(first, ExecutionEvent)
+    path = events_file(session, "EX-1")
+    foreign = first.model_dump(mode="json")
+    foreign["schema_version"] = "9.9.9"
+    foreign["event_id"] = "evt-foreign"
+    path.write_text(path.read_text(encoding="utf-8") + json.dumps(foreign) + "\n", encoding="utf-8")
+    before = path.read_text(encoding="utf-8")
+    listed = store.list_events()
+    assert isinstance(listed, Exception)
+    assert SCHEMA_VERSION in str(listed)
+    assert path.read_text(encoding="utf-8") == before
+    assert store.quarantine() == []
+
+
+def test_manifest_save_rejects_a_foreign_schema(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    store = ManifestStore(session, "EX-1")
+    dumped = _execution().model_dump()
+    dumped["schema_version"] = "2.0.0"
+    rejected = store.save(Execution.model_construct(**dumped))
+    assert isinstance(rejected, Exception)
+    assert SCHEMA_VERSION in str(rejected)
+    assert store.load() is None
+    assert not manifest_file(session, "EX-1").exists()

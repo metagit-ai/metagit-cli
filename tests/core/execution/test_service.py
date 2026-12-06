@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from metagit.core.execution import (
 )
 from metagit.core.execution.events import ExecutionEventStore
 from metagit.core.execution.paths import events_file, manifest_file, objective_file, sequence_file
+from metagit.core.execution.service import _save_objective
 
 _GOAL = "ship the framework"
 
@@ -142,6 +144,9 @@ def test_create_does_not_replace_an_existing_execution_directory(tmp_path: Path)
         workdir="/work/other",
         actor="tester",
     )
+    assert isinstance(result, Execution)
+    assert result.execution_id != execution_id
+    assert result.original_goal == "replaced goal"
     assert manifest_file(session, execution_id).read_text(encoding="utf-8") == manifest_before
     assert json.loads(manifest_before)["original_goal"] == _GOAL
     assert events_file(session, execution_id).read_text(encoding="utf-8") == events_before
@@ -149,12 +154,6 @@ def test_create_does_not_replace_an_existing_execution_directory(tmp_path: Path)
     assert isinstance(shown, Execution)
     assert shown.original_goal == _GOAL
     assert shown.name == original.name
-    if isinstance(result, Execution):
-        assert result.execution_id != execution_id
-        assert result.original_goal == "replaced goal"
-    else:
-        assert isinstance(result, ValueError)
-    assert not (isinstance(result, Execution) and result.execution_id == execution_id)
 
 
 def test_draft_to_completed_writes_no_event(tmp_path: Path) -> None:
@@ -535,3 +534,209 @@ def test_rebuild_restores_manifest_rewritten_to_completed(tmp_path: Path) -> Non
     assert isinstance(again, Execution), again
     assert again.state == "draft"
     assert events_file(session, execution.execution_id).read_text(encoding="utf-8") == event_before
+
+
+def test_rebuild_rejects_a_foreign_schema_before_replay(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    service = _service(tmp_path)
+    execution = _create(service)
+    path = events_file(session, execution.execution_id)
+    raw = json.loads(path.read_text(encoding="utf-8").strip())
+    raw["schema_version"] = "9.9.9"
+    foreign = json.dumps(raw) + "\n"
+    path.write_text(foreign, encoding="utf-8")
+    rebuilt = service.rebuild(execution.execution_id)
+    assert isinstance(rebuilt, Exception)
+    assert SCHEMA_VERSION in str(rebuilt)
+    assert path.read_text(encoding="utf-8") == foreign
+    shown = service.show(execution.execution_id)
+    assert isinstance(shown, Execution)
+    assert shown.state == "draft"
+    assert shown.original_goal == _GOAL
+
+
+def test_explicit_objective_id_does_not_block_the_next_default(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    execution = _create(service)
+    explicit = service.add_objective(
+        execution.execution_id,
+        title="Second slot",
+        outcome="held",
+        acceptance=["kept"],
+        objective_id="obj-002",
+        actor="tester",
+    )
+    assert isinstance(explicit, ExecutionObjective), explicit
+    assert explicit.objective_id == "obj-002"
+    assert explicit.sequence == 1
+    default = service.add_objective(
+        execution.execution_id,
+        title="First free",
+        outcome="open",
+        acceptance=["new"],
+        actor="tester",
+    )
+    assert isinstance(default, ExecutionObjective), default
+    assert default.objective_id == "obj-001"
+    assert default.sequence == 2
+    listed = service.list_objectives(execution.execution_id)
+    assert isinstance(listed, list)
+    assert [item.objective_id for item in listed] == ["obj-002", "obj-001"]
+
+
+def test_add_objective_returns_objective_when_touch_fails(tmp_path: Path, monkeypatch: object) -> None:
+    service = _service(tmp_path)
+    execution = _create(service)
+
+    def _fail_touch(self: ExecutionService, execution: Execution, timestamp: str) -> OSError:
+        del self, execution, timestamp
+        return OSError("touch failed")
+
+    monkeypatch.setattr(ExecutionService, "_touch", _fail_touch)  # type: ignore[attr-defined]
+    added = service.add_objective(
+        execution.execution_id,
+        title="Keep",
+        outcome="stored",
+        acceptance=["a"],
+        actor="tester",
+    )
+    assert isinstance(added, ExecutionObjective), added
+    assert added.objective_id == "obj-001"
+    rows = service.events(execution.execution_id)
+    assert isinstance(rows, list)
+    assert [event.event for event in rows].count("objective.created") == 1
+    shown = service.show(execution.execution_id)
+    assert isinstance(shown, Execution)
+    assert shown.updated_at == execution.updated_at
+
+
+def test_add_objective_retry_does_not_mint_a_second_objective(tmp_path: Path, monkeypatch: object) -> None:
+    service = _service(tmp_path)
+    execution = _create(service)
+    calls = {"n": 0}
+
+    def _flaky(session_root: str, objective: ExecutionObjective) -> None | Exception:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return OSError("objective write failed")
+        return _save_objective(session_root, objective)
+
+    monkeypatch.setattr("metagit.core.execution.service._save_objective", _flaky)  # type: ignore[attr-defined]
+    kwargs = {
+        "title": "Only once",
+        "outcome": "stored",
+        "acceptance": ["a"],
+        "actor": "tester",
+    }
+    failed = service.add_objective(execution.execution_id, **kwargs)  # type: ignore[arg-type]
+    assert isinstance(failed, OSError)
+    repaired = service.add_objective(execution.execution_id, **kwargs)  # type: ignore[arg-type]
+    assert isinstance(repaired, ExecutionObjective), repaired
+    assert repaired.objective_id == "obj-001"
+    listed = service.list_objectives(execution.execution_id)
+    assert isinstance(listed, list)
+    assert [item.objective_id for item in listed] == ["obj-001"]
+    rows = service.events(execution.execution_id)
+    assert isinstance(rows, list)
+    assert [event.event for event in rows].count("objective.created") == 1
+
+
+def test_transition_objective_returns_objective_when_touch_fails(tmp_path: Path, monkeypatch: object) -> None:
+    service = _service(tmp_path)
+    execution = _create(service)
+    added = service.add_objective(
+        execution.execution_id,
+        title="Move",
+        outcome="ready",
+        acceptance=[],
+        actor="tester",
+    )
+    assert isinstance(added, ExecutionObjective), added
+
+    def _fail_touch(self: ExecutionService, execution: Execution, timestamp: str) -> OSError:
+        del self, execution, timestamp
+        return OSError("touch failed")
+
+    monkeypatch.setattr(ExecutionService, "_touch", _fail_touch)  # type: ignore[attr-defined]
+    moved = service.transition_objective(execution.execution_id, added.objective_id, "ready", actor="tester")
+    assert isinstance(moved, ExecutionObjective), moved
+    assert moved.state == "ready"
+    rows = service.events(execution.execution_id)
+    assert isinstance(rows, list)
+    assert rows[-1].event == "objective.state.changed"
+    assert rows[-1].from_state == "pending"
+    assert rows[-1].to_state == "ready"
+
+
+def test_create_rebuilds_a_missing_manifest_after_the_event_is_stored(tmp_path: Path, monkeypatch: object) -> None:
+    session = str(tmp_path)
+    service = _service(tmp_path)
+    real_append = ExecutionEventStore.append
+
+    def _append_and_drop_manifest(
+        self: ExecutionEventStore,
+        event: object,
+        *,
+        handle: object = None,
+    ) -> object:
+        result = real_append(self, event, handle=handle)  # type: ignore[arg-type]
+        if not isinstance(result, Exception):
+            manifest_file(session, result.execution_id).unlink(missing_ok=True)
+        return result
+
+    monkeypatch.setattr(ExecutionEventStore, "append", _append_and_drop_manifest)  # type: ignore[attr-defined]
+    created = service.create(
+        name="demo",
+        goal=_GOAL,
+        profile="nightshift",
+        repository="metagit-cli",
+        workdir="/work/metagit-cli",
+        actor="tester",
+    )
+    assert isinstance(created, Execution), created
+    assert manifest_file(session, created.execution_id).is_file()
+    stored = json.loads(manifest_file(session, created.execution_id).read_text(encoding="utf-8"))
+    assert stored["original_goal"] == _GOAL
+    rows = service.events(created.execution_id)
+    assert isinstance(rows, list)
+    assert [event.event for event in rows] == ["execution.created"]
+
+
+def test_sequence_file_is_replaced_rather_than_rewritten(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    service = _service(tmp_path)
+    _create(service)
+    path = sequence_file(session)
+    first_inode = path.stat().st_ino
+    _create(service, name="other", profile="migration", goal="migrate")
+    assert path.stat().st_ino != first_inode
+    assert json.loads(path.read_text(encoding="utf-8"))["seq"] == 2
+    assert list(path.parent.glob("*.tmp")) == []
+
+
+def test_overlapping_transitions_append_one_event(tmp_path: Path) -> None:
+    service = _service(tmp_path)
+    execution = _create(service)
+    barrier = threading.Barrier(2)
+    results: list[object] = []
+
+    def _move() -> None:
+        barrier.wait()
+        results.append(service.transition(execution.execution_id, "initializing", actor="tester"))
+
+    threads = [threading.Thread(target=_move) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+    successes = [item for item in results if isinstance(item, Execution)]
+    failures = [item for item in results if isinstance(item, ValueError)]
+    assert len(successes) == 1
+    assert len(failures) == 1
+    assert successes[0].state == "initializing"
+    rows = service.events(execution.execution_id)
+    assert isinstance(rows, list)
+    assert [event.event for event in rows] == ["execution.created", "execution.initialized"]
+    assert rows[1].from_state == "draft"
+    assert rows[1].to_state == "initializing"

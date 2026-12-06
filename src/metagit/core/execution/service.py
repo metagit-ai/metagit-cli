@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 from uuid import uuid4
 
 from pydantic import ValidationError
@@ -23,11 +24,16 @@ from metagit.core.execution import (
     transition_objective,
     verified_progress,
 )
-from metagit.core.execution.events import ExecutionEventStore
+from metagit.core.execution.events import (
+    ExecutionEventStore,
+    locked_event_log,
+    parse_events_readonly,
+)
 from metagit.core.execution.paths import (
     events_file,
     execution_dir,
     executions_root,
+    manifest_file,
     objective_file,
     sequence_file,
 )
@@ -38,9 +44,11 @@ try:
 except ImportError:
     fcntl = None  # type: ignore[assignment,misc]
 
+_LOGGER = logging.getLogger(__name__)
 _CLOSED_DEPENDENCY_STATES = frozenset({"passed", "skipped"})
 _UNSAFE_ID_PARTS = ("/", "\\", "..")
 _MAX_DAILY_SEQUENCE = 999
+_MAX_OBJECTIVE_SEQUENCE = 9999
 
 
 def _reject_unsafe_id(value: str, *, kind: str) -> ValueError | None:
@@ -81,41 +89,53 @@ def _atomic_write(path: Path, payload: dict[str, Any]) -> None | Exception:
 
 
 def _next_sequence(path: Path, today: str) -> int | Exception:
-    """Lock ``.sequence.json`` and return the next sequence number for ``today``."""
+    """Lock the sequence counter and return the next number for ``today``.
+
+    ``.sequence.json`` is replaced by a temp file, fsync, and rename. The flock
+    stays on ``.sequence.lock`` so the rename does not drop the locked inode.
+    """
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.exists():
-            path.touch()
-        # r+ so the rewrite honors seek. a+ is O_APPEND and would add a second JSON document.
-        with path.open("r+", encoding="utf-8") as handle:
+        lock_path = path.with_name(".sequence.lock")
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+        try:
             if fcntl is not None:
                 with contextlib.suppress(OSError, AttributeError):
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                    fcntl.flock(lock_fd, fcntl.LOCK_EX)
             try:
-                handle.seek(0)
-                text = handle.read()
-                raw: dict[str, Any]
-                if text.strip():
-                    loaded = json.loads(text)
-                    if not isinstance(loaded, dict):
-                        return ValueError("sequence file must be a JSON object")
-                    raw = loaded
-                else:
-                    raw = {"date": today, "seq": 0}
-                if raw.get("date") != today:
-                    raw = {"date": today, "seq": 0}
+                raw = _read_sequence(path, today)
+                if isinstance(raw, Exception):
+                    return raw
                 seq = int(raw.get("seq", 0)) + 1
-                stored = {"date": today, "seq": seq}
-                handle.seek(0)
-                handle.write(json.dumps(stored, sort_keys=True) + "\n")
-                handle.truncate()
-                handle.flush()
+                written = _atomic_write(path, {"date": today, "seq": seq})
+                if isinstance(written, Exception):
+                    return written
                 return seq
             finally:
                 if fcntl is not None:
                     with contextlib.suppress(OSError, AttributeError):
-                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                        fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        finally:
+            os.close(lock_fd)
     except Exception as exc:  # noqa: BLE001
+        return exc
+
+
+def _read_sequence(path: Path, today: str) -> dict[str, Any] | Exception:
+    """Return the sequence document, or a zeroed counter when it is absent."""
+    try:
+        if not path.is_file():
+            return {"date": today, "seq": 0}
+        text = path.read_text(encoding="utf-8")
+        if not text.strip():
+            return {"date": today, "seq": 0}
+        loaded = json.loads(text)
+        if not isinstance(loaded, dict):
+            return ValueError("sequence file must be a JSON object")
+        if loaded.get("date") != today:
+            return {"date": today, "seq": 0}
+        return loaded
+    except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
         return exc
 
 
@@ -175,27 +195,28 @@ def _dependencies_satisfied(
     return True
 
 
-def _parse_events_readonly(text: str) -> list[ExecutionEvent] | Exception:
-    """Parse JSONL, omitting a truncated final line and leaving the file untouched."""
-    try:
-        lines = text.splitlines()
-        if lines and lines[-1].strip():
-            try:
-                json.loads(lines[-1])
-            except json.JSONDecodeError:
-                lines = lines[:-1]
-        rows: list[ExecutionEvent] = []
-        for line in lines:
-            stripped = line.strip()
-            if not stripped:
-                continue
-            raw = json.loads(stripped)
-            if not isinstance(raw, dict):
-                return ValueError("execution event line must be an object")
-            rows.append(ExecutionEvent.model_validate(raw))
-        return rows
-    except Exception as exc:  # noqa: BLE001
-        return exc
+def _log_objective_occupancy(events: list[ExecutionEvent]) -> tuple[set[str], list[int]]:
+    """Return objective ids and stored sequences already present in the log."""
+    ids: set[str] = set()
+    sequences: list[int] = []
+    for event in events:
+        if event.objective_id:
+            ids.add(event.objective_id)
+        if event.event != "objective.created":
+            continue
+        sequence = event.payload.get("sequence")
+        if isinstance(sequence, int):
+            sequences.append(sequence)
+    return ids, sequences
+
+
+def _smallest_free_objective_id(occupied: set[str]) -> str | ValueError:
+    """Return the smallest ``obj-{n:03d}`` that is not already taken."""
+    for number in range(1, _MAX_OBJECTIVE_SEQUENCE + 1):
+        candidate = f"obj-{number:03d}"
+        if candidate not in occupied:
+            return candidate
+    return ValueError("cannot allocate a free objective id")
 
 
 def _save_objective(session_root: str, objective: ExecutionObjective) -> None | Exception:
@@ -400,6 +421,12 @@ class ExecutionService:
             if isinstance(execution_id, Exception):
                 return execution_id
             if execution_dir(self._session_root, execution_id).exists():
+                if not manifest_file(self._session_root, execution_id).is_file():
+                    recovered = self._recover_created(execution_id)
+                    if isinstance(recovered, Execution):
+                        return recovered
+                    if isinstance(recovered, Exception):
+                        return recovered
                 return ValueError(f"execution directory already exists for {execution_id}")
             now = _timestamp()
             execution = Execution(
@@ -427,13 +454,26 @@ class ExecutionService:
                     "workdir": workdir,
                 },
             )
-            appended = self._append(event)
-            if isinstance(appended, Exception):
-                return appended
-            saved = self._save_execution(execution)
-            if isinstance(saved, Exception):
-                return saved
-            return execution
+            with locked_event_log(
+                events_file(self._session_root, execution_id),
+                exclusive=True,
+                create=True,
+            ) as handle:
+                saved = self._save_execution(execution)
+                if isinstance(saved, Exception):
+                    recovered = self._recover_created_from_handle(execution_id, handle)
+                    if isinstance(recovered, Execution):
+                        return recovered
+                    return saved
+                appended = ExecutionEventStore(self._session_root, execution_id).append(event, handle=handle)
+                if isinstance(appended, Exception):
+                    recovered = self._recover_created_from_handle(execution_id, handle)
+                    if isinstance(recovered, Execution):
+                        return recovered
+                    return appended
+                if not manifest_file(self._session_root, execution_id).is_file():
+                    self._save_execution(execution)
+                return execution
         except Exception as exc:  # noqa: BLE001
             return exc
 
@@ -448,61 +488,98 @@ class ExecutionService:
         objective_id: str | None = None,
         actor: str = "user",
     ) -> ExecutionObjective | Exception:
-        """Append a ``pending`` objective. The default id is ``obj-{sequence:03d}``."""
+        """Append a ``pending`` objective. The default id is the smallest free ``obj-{n:03d}``."""
         try:
-            execution = self.show(execution_id)
-            if isinstance(execution, Exception):
-                return execution
-            existing = self.list_objectives(execution_id)
-            if isinstance(existing, Exception):
-                return existing
-            sequence = len(existing) + 1
-            assigned_id = f"obj-{sequence:03d}" if objective_id is None else objective_id
-            rejected = _reject_unsafe_id(assigned_id, kind="objective_id")
+            rejected = _reject_unsafe_id(execution_id, kind="execution_id")
             if rejected is not None:
                 return rejected
-            if any(item.objective_id == assigned_id for item in existing):
-                return ValueError(f"objective {assigned_id} already exists")
-            now = _timestamp()
-            dependencies = [] if depends_on is None else list(depends_on)
-            objective = ExecutionObjective(
-                objective_id=assigned_id,
-                execution_id=execution.execution_id,
-                title=title,
-                outcome=outcome,
-                acceptance=list(acceptance),
-                depends_on=dependencies,
-                sequence=sequence,
-                state="pending",
-                created_at=now,
-                updated_at=now,
-            )
-            event = _make_event(
-                execution_id=execution.execution_id,
-                event="objective.created",
-                actor=actor,
-                timestamp=now,
-                objective_id=assigned_id,
-                to_state="pending",
-                payload={
-                    "title": title,
-                    "outcome": outcome,
-                    "acceptance": list(acceptance),
-                    "depends_on": dependencies,
-                    "sequence": sequence,
-                    "weight": objective.weight,
-                },
-            )
-            appended = self._append(event)
-            if isinstance(appended, Exception):
-                return appended
-            saved = _save_objective(self._session_root, objective)
-            if isinstance(saved, Exception):
-                return saved
-            touched = self._touch(execution, now)
-            if isinstance(touched, Exception):
-                return touched
-            return objective
+            if objective_id is not None:
+                rejected = _reject_unsafe_id(objective_id, kind="objective_id")
+                if rejected is not None:
+                    return rejected
+            path = events_file(self._session_root, execution_id)
+            if not path.is_file():
+                return self.show(execution_id)
+            with locked_event_log(path, exclusive=True, create=False) as handle:
+                execution = self.show(execution_id)
+                if isinstance(execution, Exception):
+                    return execution
+                existing = self.list_objectives(execution_id)
+                if isinstance(existing, Exception):
+                    return existing
+                handle.seek(0)
+                logged = parse_events_readonly(handle.read())
+                if isinstance(logged, Exception):
+                    return logged
+                log_ids, log_sequences = _log_objective_occupancy(logged)
+                existing_ids = {item.objective_id for item in existing}
+                dependencies = [] if depends_on is None else list(depends_on)
+                restored = self._restore_committed_objective(
+                    execution,
+                    logged,
+                    existing_ids,
+                    title=title,
+                    outcome=outcome,
+                    acceptance=list(acceptance),
+                    depends_on=dependencies,
+                    objective_id=objective_id,
+                )
+                if isinstance(restored, Exception):
+                    return restored
+                if restored is not None:
+                    return restored
+                occupied = existing_ids | log_ids
+                if objective_id is None:
+                    assigned_id = _smallest_free_objective_id(occupied)
+                    if isinstance(assigned_id, Exception):
+                        return assigned_id
+                else:
+                    assigned_id = objective_id
+                    if assigned_id in occupied:
+                        return ValueError(f"objective {assigned_id} already exists")
+                sequences = [item.sequence for item in existing]
+                sequences.extend(log_sequences)
+                sequence = (max(sequences) if sequences else 0) + 1
+                now = _timestamp()
+                objective = ExecutionObjective(
+                    objective_id=assigned_id,
+                    execution_id=execution.execution_id,
+                    title=title,
+                    outcome=outcome,
+                    acceptance=list(acceptance),
+                    depends_on=dependencies,
+                    sequence=sequence,
+                    state="pending",
+                    created_at=now,
+                    updated_at=now,
+                )
+                event = _make_event(
+                    execution_id=execution.execution_id,
+                    event="objective.created",
+                    actor=actor,
+                    timestamp=now,
+                    objective_id=assigned_id,
+                    to_state="pending",
+                    payload={
+                        "title": title,
+                        "outcome": outcome,
+                        "acceptance": list(acceptance),
+                        "depends_on": dependencies,
+                        "sequence": sequence,
+                        "weight": objective.weight,
+                    },
+                )
+                appended = ExecutionEventStore(self._session_root, execution.execution_id).append(
+                    event,
+                    handle=handle,
+                )
+                if isinstance(appended, Exception):
+                    return appended
+                saved = _save_objective(self._session_root, objective)
+                if isinstance(saved, Exception):
+                    return saved
+                self._record_touch(execution, now)
+                return objective
         except Exception as exc:  # noqa: BLE001
             return exc
 
@@ -534,49 +611,60 @@ class ExecutionService:
     ) -> ExecutionObjective | Exception:
         """Apply one legal objective transition. ``ready`` requires satisfied dependencies."""
         try:
-            execution = self.show(execution_id)
-            if isinstance(execution, Exception):
-                return execution
-            objective = _load_objective(self._session_root, execution_id, objective_id)
-            if isinstance(objective, Exception):
-                return objective
-            existing = self.list_objectives(execution_id)
-            if isinstance(existing, Exception):
-                return existing
-            by_id = {item.objective_id: item for item in existing}
-            result = transition_objective(
-                objective.state,
-                target,  # type: ignore[arg-type]
-                dependencies_satisfied=_dependencies_satisfied(objective, by_id),
-                validation_satisfied=validation_satisfied,
-            )
-            if isinstance(result, ValueError):
-                return result
-            now = _timestamp()
-            updated = objective.model_copy(update={"state": result, "updated_at": now})
-            payload: dict[str, Any] = {}
-            if target == "passed":
-                payload["validation_satisfied"] = True
-            event = _make_event(
-                execution_id=execution.execution_id,
-                event="objective.state.changed",
-                actor=actor,
-                timestamp=now,
-                objective_id=objective.objective_id,
-                from_state=objective.state,
-                to_state=result,
-                payload=payload,
-            )
-            appended = self._append(event)
-            if isinstance(appended, Exception):
-                return appended
-            saved = _save_objective(self._session_root, updated)
-            if isinstance(saved, Exception):
-                return saved
-            touched = self._touch(execution, now)
-            if isinstance(touched, Exception):
-                return touched
-            return updated
+            rejected = _reject_unsafe_id(execution_id, kind="execution_id")
+            if rejected is not None:
+                return rejected
+            rejected = _reject_unsafe_id(objective_id, kind="objective_id")
+            if rejected is not None:
+                return rejected
+            path = events_file(self._session_root, execution_id)
+            if not path.is_file():
+                return self.show(execution_id)
+            with locked_event_log(path, exclusive=True, create=False) as handle:
+                execution = self.show(execution_id)
+                if isinstance(execution, Exception):
+                    return execution
+                objective = _load_objective(self._session_root, execution_id, objective_id)
+                if isinstance(objective, Exception):
+                    return objective
+                existing = self.list_objectives(execution_id)
+                if isinstance(existing, Exception):
+                    return existing
+                by_id = {item.objective_id: item for item in existing}
+                result = transition_objective(
+                    objective.state,
+                    target,  # type: ignore[arg-type]
+                    dependencies_satisfied=_dependencies_satisfied(objective, by_id),
+                    validation_satisfied=validation_satisfied,
+                )
+                if isinstance(result, ValueError):
+                    return result
+                now = _timestamp()
+                updated = objective.model_copy(update={"state": result, "updated_at": now})
+                payload: dict[str, Any] = {}
+                if target == "passed":
+                    payload["validation_satisfied"] = True
+                event = _make_event(
+                    execution_id=execution.execution_id,
+                    event="objective.state.changed",
+                    actor=actor,
+                    timestamp=now,
+                    objective_id=objective.objective_id,
+                    from_state=objective.state,
+                    to_state=result,
+                    payload=payload,
+                )
+                appended = ExecutionEventStore(self._session_root, execution.execution_id).append(
+                    event,
+                    handle=handle,
+                )
+                if isinstance(appended, Exception):
+                    return appended
+                saved = _save_objective(self._session_root, updated)
+                if isinstance(saved, Exception):
+                    return saved
+                self._record_touch(execution, now)
+                return updated
         except Exception as exc:  # noqa: BLE001
             return exc
 
@@ -671,7 +759,9 @@ class ExecutionService:
                 if isinstance(missing, Exception):
                     return missing
                 return []
-            return _parse_events_readonly(path.read_text(encoding="utf-8"))
+            with locked_event_log(path, exclusive=False, create=False) as handle:
+                text = handle.read()
+            return parse_events_readonly(text)
         except Exception as exc:  # noqa: BLE001
             return exc
 
@@ -680,25 +770,29 @@ class ExecutionService:
         rejected = _reject_unsafe_id(execution_id, kind="execution_id")
         if rejected is not None:
             return rejected
+        path = events_file(self._session_root, execution_id)
         try:
-            listed = ExecutionEventStore(self._session_root, execution_id).list_events()
-            if isinstance(listed, Exception):
-                return listed
-            replayed = _replay(execution_id, listed)
-            if isinstance(replayed, Exception):
-                return replayed
-            execution, objectives = replayed
-            for objective in objectives.values():
-                saved = _save_objective(self._session_root, objective)
-                if isinstance(saved, Exception):
-                    return saved
-            removed = _remove_stray_objectives(self._session_root, execution_id, set(objectives))
-            if isinstance(removed, Exception):
-                return removed
-            saved_execution = self._save_execution(execution)
-            if isinstance(saved_execution, Exception):
-                return saved_execution
-            return execution
+            if not path.is_file():
+                return ValueError(f"execution {execution_id} has no created event")
+            with locked_event_log(path, exclusive=True, create=False) as handle:
+                listed = ExecutionEventStore(self._session_root, execution_id).list_events(handle=handle)
+                if isinstance(listed, Exception):
+                    return listed
+                replayed = _replay(execution_id, listed)
+                if isinstance(replayed, Exception):
+                    return replayed
+                execution, objectives = replayed
+                for objective in objectives.values():
+                    saved = _save_objective(self._session_root, objective)
+                    if isinstance(saved, Exception):
+                        return saved
+                removed = _remove_stray_objectives(self._session_root, execution_id, set(objectives))
+                if isinstance(removed, Exception):
+                    return removed
+                saved_execution = self._save_execution(execution)
+                if isinstance(saved_execution, Exception):
+                    return saved_execution
+                return execution
         except Exception as exc:  # noqa: BLE001
             return exc
 
@@ -726,11 +820,21 @@ class ExecutionService:
                 return rejected
             if not execution_dir(self._session_root, execution_id).exists():
                 return execution_id
+            if self._manifest_missing_after_created_event(execution_id):
+                return execution_id
         return ValueError(f"cannot allocate a free execution id for {today}")
 
-    def _append(self, event: ExecutionEvent) -> ExecutionEvent | Exception:
-        """Append one event for its execution."""
-        return ExecutionEventStore(self._session_root, event.execution_id).append(event)
+    def _manifest_missing_after_created_event(self, execution_id: str) -> bool:
+        """Return True when the log has ``execution.created`` and the manifest is absent."""
+        if manifest_file(self._session_root, execution_id).is_file():
+            return False
+        path = events_file(self._session_root, execution_id)
+        if not path.is_file() or path.stat().st_size == 0:
+            return False
+        parsed = parse_events_readonly(path.read_text(encoding="utf-8"))
+        if isinstance(parsed, Exception):
+            return False
+        return any(event.event == "execution.created" for event in parsed)
 
     def _save_execution(self, execution: Execution) -> None | Exception:
         """Atomically replace the manifest projection."""
@@ -751,41 +855,146 @@ class ExecutionService:
     ) -> Execution | Exception:
         """Validate a transition, then append its event and save the manifest."""
         try:
-            execution = self.show(execution_id)
-            if isinstance(execution, Exception):
-                return execution
-            if only_from is not None and execution.state != only_from:
-                return ValueError(f"illegal execution transition {execution.state} -> {target}")
-            result = transition_execution(
-                execution.state,
-                target,  # type: ignore[arg-type]
-                acceptance_satisfied=acceptance_satisfied,
-            )
-            if isinstance(result, ValueError):
-                return result
-            now = _timestamp()
-            updated = execution.model_copy(update={"state": result, "updated_at": now})
-            payload: dict[str, Any] = {}
-            if target == "completed":
-                payload["acceptance_satisfied"] = True
-            event = _make_event(
-                execution_id=execution.execution_id,
-                event=_execution_event_name(execution.state, target),
-                actor=actor,
-                timestamp=now,
-                from_state=execution.state,
-                to_state=result,
-                payload=payload,
-            )
-            appended = self._append(event)
-            if isinstance(appended, Exception):
-                return appended
-            saved = self._save_execution(updated)
-            if isinstance(saved, Exception):
-                return saved
-            return updated
+            rejected = _reject_unsafe_id(execution_id, kind="execution_id")
+            if rejected is not None:
+                return rejected
+            path = events_file(self._session_root, execution_id)
+            if not path.is_file():
+                return self.show(execution_id)
+            with locked_event_log(path, exclusive=True, create=False) as handle:
+                execution = self.show(execution_id)
+                if isinstance(execution, Exception):
+                    return execution
+                if only_from is not None and execution.state != only_from:
+                    return ValueError(f"illegal execution transition {execution.state} -> {target}")
+                result = transition_execution(
+                    execution.state,
+                    target,  # type: ignore[arg-type]
+                    acceptance_satisfied=acceptance_satisfied,
+                )
+                if isinstance(result, ValueError):
+                    return result
+                now = _timestamp()
+                updated = execution.model_copy(update={"state": result, "updated_at": now})
+                payload: dict[str, Any] = {}
+                if target == "completed":
+                    payload["acceptance_satisfied"] = True
+                event = _make_event(
+                    execution_id=execution.execution_id,
+                    event=_execution_event_name(execution.state, target),
+                    actor=actor,
+                    timestamp=now,
+                    from_state=execution.state,
+                    to_state=result,
+                    payload=payload,
+                )
+                appended = ExecutionEventStore(self._session_root, execution.execution_id).append(
+                    event,
+                    handle=handle,
+                )
+                if isinstance(appended, Exception):
+                    return appended
+                saved = self._save_execution(updated)
+                if isinstance(saved, Exception):
+                    return saved
+                return updated
         except Exception as exc:  # noqa: BLE001
             return exc
+
+    def _record_touch(self, execution: Execution, timestamp: str) -> None:
+        """Update ``updated_at``. A failure after the commit is logged, not returned."""
+        failure: Exception | None = None
+        for _attempt in range(2):
+            touched = self._touch(execution, timestamp)
+            if not isinstance(touched, Exception):
+                return
+            failure = touched
+        _LOGGER.error(
+            "execution %s updated_at touch failed after commit: %s",
+            execution.execution_id,
+            failure,
+        )
+
+    def _restore_committed_objective(
+        self,
+        execution: Execution,
+        events: list[ExecutionEvent],
+        existing_ids: set[str],
+        *,
+        title: str,
+        outcome: str,
+        acceptance: list[str],
+        depends_on: list[str],
+        objective_id: str | None,
+    ) -> ExecutionObjective | None | Exception:
+        """Return an objective already in the log whose file was not written.
+
+        A retry of that add must not append a second ``objective.created``.
+        """
+        for event in events:
+            if event.event != "objective.created" or not event.objective_id:
+                continue
+            if event.objective_id in existing_ids:
+                continue
+            if objective_id is not None and event.objective_id != objective_id:
+                continue
+            payload = event.payload
+            acceptance_saved = payload.get("acceptance", [])
+            depends_saved = payload.get("depends_on", [])
+            if not isinstance(acceptance_saved, list) or not isinstance(depends_saved, list):
+                continue
+            same_payload = (
+                str(payload.get("title", "")) == title
+                and str(payload.get("outcome", "")) == outcome
+                and [str(item) for item in acceptance_saved] == list(acceptance)
+                and [str(item) for item in depends_saved] == list(depends_on)
+            )
+            if objective_id is None and not same_payload:
+                continue
+            built = _objective_from_event(execution, event)
+            if isinstance(built, Exception):
+                return built
+            saved = _save_objective(self._session_root, built)
+            if isinstance(saved, Exception):
+                return saved
+            return built
+        return None
+
+    def _recover_created(self, execution_id: str) -> Execution | None | Exception:
+        """Return an execution whose created event is already durable."""
+        path = events_file(self._session_root, execution_id)
+        if not path.is_file():
+            return None
+        try:
+            with locked_event_log(path, exclusive=True, create=False) as handle:
+                return self._recover_created_from_handle(execution_id, handle)
+        except Exception as exc:  # noqa: BLE001
+            return exc
+
+    def _recover_created_from_handle(
+        self,
+        execution_id: str,
+        handle: IO[str],
+    ) -> Execution | None | Exception:
+        """Rebuild a missing manifest when ``execution.created`` is already in ``handle``."""
+        handle.seek(0)
+        parsed = parse_events_readonly(handle.read())
+        if isinstance(parsed, Exception):
+            return parsed
+        if not any(event.event == "execution.created" for event in parsed):
+            return None
+        replayed = _replay(execution_id, parsed)
+        if isinstance(replayed, Exception):
+            return replayed
+        execution = replayed[0]
+        if manifest_file(self._session_root, execution_id).is_file():
+            loaded = self.show(execution_id)
+            if isinstance(loaded, Execution):
+                return loaded
+        saved = self._save_execution(execution)
+        if isinstance(saved, Exception):
+            return execution
+        return execution
 
 
 __all__ = ["ExecutionService"]

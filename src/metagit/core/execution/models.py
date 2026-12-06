@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 SCHEMA_VERSION = "1.0.0"
 
@@ -72,7 +72,9 @@ def _reject_sensitive_keys(value: Any) -> None:
 class Execution(BaseModel):
     """One execution. ``original_goal`` is immutable after construction."""
 
-    schema_version: str = SCHEMA_VERSION
+    model_config = ConfigDict(validate_assignment=True)
+
+    schema_version: Literal["1.0.0"] = SCHEMA_VERSION
     execution_id: str
     name: str
     original_goal: str = Field(frozen=True)
@@ -130,7 +132,9 @@ class ExecutionObjective(BaseModel):
 class ExecutionEvent(BaseModel):
     """One append-only execution event."""
 
-    schema_version: str = SCHEMA_VERSION
+    model_config = ConfigDict(validate_assignment=True)
+
+    schema_version: Literal["1.0.0"] = SCHEMA_VERSION
     event_id: str
     execution_id: str
     event: str
@@ -157,6 +161,22 @@ class ExecutionEvent(BaseModel):
         return value
 
 
+def ensure_execution_record(payload: Mapping[str, Any]) -> Execution:
+    """Validate a manifest document before it is written."""
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"schema_version must be {SCHEMA_VERSION}")
+    _reject_sensitive_keys(payload)
+    return Execution.model_validate(payload)
+
+
+def ensure_event_record(payload: Mapping[str, Any]) -> ExecutionEvent:
+    """Validate an event document before it is written."""
+    if payload.get("schema_version") != SCHEMA_VERSION:
+        raise ValueError(f"schema_version must be {SCHEMA_VERSION}")
+    _reject_sensitive_keys(payload)
+    return ExecutionEvent.model_validate(payload)
+
+
 class ProgressSnapshot(BaseModel):
     """Verified and estimated progress across execution objectives."""
 
@@ -179,4 +199,6 @@ __all__ = [
     "ObjectiveState",
     "ProgressSnapshot",
     "WorkerState",
+    "ensure_event_record",
+    "ensure_execution_record",
 ]

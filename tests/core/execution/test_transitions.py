@@ -176,6 +176,20 @@ def _event(**overrides: object) -> ExecutionEvent:
     return ExecutionEvent(**fields)  # type: ignore[arg-type]
 
 
+def test_schema_version_is_validated_on_assignment() -> None:
+    execution = _execution()
+    event = _event()
+    with pytest.raises(ValidationError):
+        execution.schema_version = "2.0.0"  # type: ignore[assignment]
+    with pytest.raises(ValidationError):
+        event.schema_version = "2.0.0"  # type: ignore[assignment]
+    with pytest.raises(ValidationError):
+        event.payload = {"api_key": "hidden"}
+    assert execution.schema_version == "1.0.0"
+    assert event.schema_version == "1.0.0"
+    assert event.payload == {}
+
+
 def test_schema_version_is_locked() -> None:
     assert SCHEMA_VERSION == "1.0.0"
     execution = _execution()

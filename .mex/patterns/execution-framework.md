@@ -1,6 +1,6 @@
 ---
 name: execution-framework
-description: Phase 0 assessment for a metagit execution aggregate. Use before adding execution, nightshift, or a Hermes runtime to core.
+description: Phase 1 execution aggregate in metagit.core.execution. Use before adding an agent runtime, nightshift worker, or a Hermes import to core.
 triggers:
   - "execution framework"
   - "nightshift"
@@ -23,7 +23,7 @@ last_updated: 2026-12-06
 
 ## Context
 
-Read [docs/superpowers/specs/2026-12-06-execution-framework-assessment.md](../../docs/superpowers/specs/2026-12-06-execution-framework-assessment.md) before editing. The execution package does not exist yet. This pattern records the boundaries so a later phase does not fork objectives, the task graph, or AOS.
+Read [docs/superpowers/specs/2026-12-06-execution-framework-assessment.md](../../docs/superpowers/specs/2026-12-06-execution-framework-assessment.md) and [docs/superpowers/plans/2026-12-06-execution-framework-phase1.md](../../docs/superpowers/plans/2026-12-06-execution-framework-phase1.md) before editing. `metagit.core.execution` is in tree. Phase 1 stores the aggregate, appends `events.jsonl`, and exposes inspect/pause/resume on `metagit execution`. There is still no agent runtime. This pattern records the boundaries so a later phase does not fork objectives, the task graph, or AOS.
 
 ## Steps
 
@@ -59,6 +59,6 @@ Read [docs/superpowers/specs/2026-12-06-execution-framework-assessment.md](../..
 
 ## Update Scaffold
 
-- [ ] Update `.mex/ROUTER.md` when a phase actually ships.
-- [ ] Update `.mex/context/architecture.md` when the package exists.
-- [ ] Keep this pattern's phase boundary in sync with the spec.
+- [x] Update `.mex/ROUTER.md` when a phase actually ships.
+- [x] Update `.mex/context/architecture.md` when the package exists.
+- [x] Keep this pattern's phase boundary in sync with the spec.
