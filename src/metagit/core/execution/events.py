@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import IO, Literal
@@ -21,6 +22,8 @@ except ImportError:
     fcntl = None  # type: ignore[assignment,misc]
 
 _TailDisposition = Literal["keep", "quarantine", "schema"]
+_PROCESS_LOCKS: dict[str, threading.RLock] = {}
+_PROCESS_LOCKS_GUARD = threading.Lock()
 
 
 class ExecutionEventStore:
@@ -138,22 +141,31 @@ def locked_event_log(
 
     Exclusive callers may create the file. Shared callers never create it, so a
     read does not materialize an execution directory.
+
+    ``fcntl.flock`` is per process on Unix and missing on Windows. The process
+    lock serializes threads in this interpreter, including where ``flock`` is
+    absent, and is acquired before the file lock.
     """
-    if not path.exists():
-        if not create:
-            raise FileNotFoundError(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.touch()
-    mode = "r+" if exclusive else "r"
-    # newline="\n" keeps CR LF in the string so a later ftruncate uses the
-    # on-disk byte length. The default text mode turns CR LF into LF and the
-    # truncate then leaves a bare CR.
-    with path.open(mode, encoding="utf-8", newline="\n") as handle:
-        _flock(handle, exclusive=exclusive)
-        try:
-            yield handle
-        finally:
-            _unflock(handle)
+    process_lock = _process_lock(path)
+    process_lock.acquire()
+    try:
+        if not path.exists():
+            if not create:
+                raise FileNotFoundError(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        mode = "r+" if exclusive else "r"
+        # newline="\n" keeps CR LF in the string so a later ftruncate uses the
+        # on-disk byte length. The default text mode turns CR LF into LF and the
+        # truncate then leaves a bare CR.
+        with path.open(mode, encoding="utf-8", newline="\n") as handle:
+            _flock(handle, exclusive=exclusive)
+            try:
+                yield handle
+            finally:
+                _unflock(handle)
+    finally:
+        process_lock.release()
 
 
 def parse_events_readonly(text: str) -> list[ExecutionEvent] | Exception:
@@ -320,6 +332,17 @@ def _parse_events(text: str) -> list[ExecutionEvent]:
             raise ValueError(f"schema_version must be {SCHEMA_VERSION}")
         rows.append(ExecutionEvent.model_validate(raw))
     return rows
+
+
+def _process_lock(path: Path) -> threading.RLock:
+    """Return the in-process lock for one event log path."""
+    key = os.path.normcase(os.fspath(path))
+    with _PROCESS_LOCKS_GUARD:
+        lock = _PROCESS_LOCKS.get(key)
+        if lock is None:
+            lock = threading.RLock()
+            _PROCESS_LOCKS[key] = lock
+        return lock
 
 
 def _flock(handle: IO[str], *, exclusive: bool) -> None:
