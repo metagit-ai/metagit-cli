@@ -1142,4 +1142,20 @@ features:
           - path: skills/metagit-repo-impact/SKILL.md
             contains: "modality:repo_impact"
 
+  - id: execution_framework
+    description: Durable execution records with inspect, pause, and resume commands
+    service: metagit.core.execution.service.ExecutionService
+    reference_doc: docs/reference/execution.md
+    surfaces:
+      cli:
+        markers:
+          - path: src/metagit/cli/commands/execution.py
+            contains: '@execution_group.command("create")'
+          - path: src/metagit/cli/main.py
+            contains: execution_group
+      documentation:
+        markers:
+          - path: docs/reference/execution.md
+            contains: "modality:execution_framework"
+
 

@@ -4,7 +4,7 @@ Master index of user-facing Metagit capabilities across **CLI**, **MCP**, **Web*
 
 - **Source of truth:** [`scripts/modality-parity.yml`](https://github.com/metagit-ai/metagit-cli/blob/main/scripts/modality-parity.yml) (validated in `task qa:prepush`)
 - **Registry version:** 1
-- **Features tracked:** 44
+- **Features tracked:** 45
 
 When you add or change a backend feature:
 
@@ -64,6 +64,7 @@ See [Agent profile](agent-profile.md), [Campaigns](campaigns.md), and [Metagit a
 | `workspace_state_snapshot` | Save and restore workspace session snapshots without changing git state | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
 | `upstream_scan` | Rank managed repositories and file hits for an upstream blocker | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
 | `repo_impact` | Map manifest dependency edges from a source project | yes | yes | — | yes | yes | [cli_reference.md](../cli_reference.md) |
+| `execution_framework` | Durable execution records with inspect, pause, and resume commands | yes | — | — | yes | — | [execution.md](execution.md) |
 <!-- registry:table:end -->
 
 ## Surface legend

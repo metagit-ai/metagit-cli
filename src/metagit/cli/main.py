@@ -36,6 +36,7 @@ from metagit.cli.commands.component import component_group
 from metagit.cli.commands.config import config
 from metagit.cli.commands.context import context
 from metagit.cli.commands.detect import detect
+from metagit.cli.commands.execution import execution_group
 from metagit.cli.commands.fmt import fmt_cmd
 from metagit.cli.commands.gitnexus import gitnexus
 from metagit.cli.commands.graph import graph_group
@@ -172,6 +173,7 @@ cli.add_command(aos_group)
 cli.add_command(aos_group, name="coord")
 cli.add_command(semantic_group)
 cli.add_command(task_group)
+cli.add_command(execution_group)
 cli.add_command(init)
 cli.add_command(mcp)
 cli.add_command(gitnexus)

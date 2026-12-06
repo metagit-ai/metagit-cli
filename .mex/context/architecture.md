@@ -16,7 +16,7 @@ edges:
     condition: when implementing changes across CLI, core services, and tests
   - target: context/mcp-runtime.md
     condition: when task scope includes MCP tools, resources, stdio runtime, or sampling
-last_updated: 2026-10-31
+last_updated: 2026-12-06
 ---
 
 # Architecture
@@ -50,6 +50,7 @@ Testing flow is pytest-driven from `tests/` with focused unit tests per core mod
 - **EverRoom NxCore Gateway (optional)** — local loopback REST/OpenAPI for campaign context; configured with `METAGIT_EVERROOM_URL` / `METAGIT_EVERROOM_TOKEN`. Not required to run MetaGit.
 
 ## What Does NOT Exist Here
+- No agent runtime for multi-objective autonomous runs. `metagit.core.execution` is in tree for phase 1 records, the `events.jsonl` log, and the inspect/pause/resume CLI. It does not launch workers. `AosService` stays a façade. Assessment [docs/superpowers/specs/2026-12-06-execution-framework-assessment.md](../../docs/superpowers/specs/2026-12-06-execution-framework-assessment.md).
 - No production-grade multi-tenant HTTP deployment; the bundled HTTP server is for local use alongside the CLI and MCP.
 - No relational application database backing core runtime flows; state is file/workspace/repo driven.
 - No centralized remote orchestration control plane for enterprise-wide repo execution in this repository.
