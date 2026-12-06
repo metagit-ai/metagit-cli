@@ -40,6 +40,7 @@ except ImportError:
 
 _CLOSED_DEPENDENCY_STATES = frozenset({"passed", "skipped"})
 _UNSAFE_ID_PARTS = ("/", "\\", "..")
+_MAX_DAILY_SEQUENCE = 999
 
 
 def _reject_unsafe_id(value: str, *, kind: str) -> ValueError | None:
@@ -393,11 +394,13 @@ class ExecutionService:
         workdir: str,
         actor: str = "user",
     ) -> Execution | Exception:
-        """Allocate an id, persist a ``draft`` manifest, and append ``execution.created``."""
+        """Allocate an unused id, persist a ``draft`` manifest, and append ``execution.created``."""
         try:
             execution_id = self._allocate_execution_id(profile)
             if isinstance(execution_id, Exception):
                 return execution_id
+            if execution_dir(self._session_root, execution_id).exists():
+                return ValueError(f"execution directory already exists for {execution_id}")
             now = _timestamp()
             execution = Execution(
                 execution_id=execution_id,
@@ -707,17 +710,23 @@ class ExecutionService:
         return verified_progress(objectives)
 
     def _allocate_execution_id(self, profile: str) -> str | Exception:
-        """Allocate ``{prefix}-{YYYYMMDD}-{seq:03d}`` from the daily sequence."""
+        """Allocate ``{prefix}-{YYYYMMDD}-{seq:03d}``, skipping a directory that already exists."""
         prefix = "NS" if profile == "nightshift" else "EX"
         today = datetime.now(timezone.utc).strftime("%Y%m%d")
-        seq = _next_sequence(sequence_file(self._session_root), today)
-        if isinstance(seq, Exception):
-            return seq
-        execution_id = f"{prefix}-{today}-{seq:03d}"
-        rejected = _reject_unsafe_id(execution_id, kind="execution_id")
-        if rejected is not None:
-            return rejected
-        return execution_id
+        path = sequence_file(self._session_root)
+        for _ in range(_MAX_DAILY_SEQUENCE):
+            seq = _next_sequence(path, today)
+            if isinstance(seq, Exception):
+                return seq
+            if seq < 1 or seq > _MAX_DAILY_SEQUENCE:
+                return ValueError(f"cannot allocate a free execution id for {today}")
+            execution_id = f"{prefix}-{today}-{seq:03d}"
+            rejected = _reject_unsafe_id(execution_id, kind="execution_id")
+            if rejected is not None:
+                return rejected
+            if not execution_dir(self._session_root, execution_id).exists():
+                return execution_id
+        return ValueError(f"cannot allocate a free execution id for {today}")
 
     def _append(self, event: ExecutionEvent) -> ExecutionEvent | Exception:
         """Append one event for its execution."""

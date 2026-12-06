@@ -15,7 +15,7 @@ from metagit.core.execution import (
     ProgressSnapshot,
 )
 from metagit.core.execution.events import ExecutionEventStore
-from metagit.core.execution.paths import events_file, manifest_file, objective_file
+from metagit.core.execution.paths import events_file, manifest_file, objective_file, sequence_file
 
 _GOAL = "ship the framework"
 
@@ -124,6 +124,37 @@ def test_create_persists_draft_and_created_event(tmp_path: Path) -> None:
     assert "metagit.core.aos" not in text
     assert "hermes" not in text.lower()
     assert "gitpython" not in text.lower()
+
+
+def test_create_does_not_replace_an_existing_execution_directory(tmp_path: Path) -> None:
+    session = str(tmp_path)
+    service = _service(tmp_path)
+    original = _create(service)
+    execution_id = original.execution_id
+    manifest_before = manifest_file(session, execution_id).read_text(encoding="utf-8")
+    events_before = events_file(session, execution_id).read_text(encoding="utf-8")
+    sequence_file(session).unlink()
+    result = service.create(
+        name="intruder",
+        goal="replaced goal",
+        profile="nightshift",
+        repository="metagit-cli",
+        workdir="/work/other",
+        actor="tester",
+    )
+    assert manifest_file(session, execution_id).read_text(encoding="utf-8") == manifest_before
+    assert json.loads(manifest_before)["original_goal"] == _GOAL
+    assert events_file(session, execution_id).read_text(encoding="utf-8") == events_before
+    shown = service.show(execution_id)
+    assert isinstance(shown, Execution)
+    assert shown.original_goal == _GOAL
+    assert shown.name == original.name
+    if isinstance(result, Execution):
+        assert result.execution_id != execution_id
+        assert result.original_goal == "replaced goal"
+    else:
+        assert isinstance(result, ValueError)
+    assert not (isinstance(result, Execution) and result.execution_id == execution_id)
 
 
 def test_draft_to_completed_writes_no_event(tmp_path: Path) -> None:
@@ -439,11 +470,14 @@ def test_rebuild_ignores_duplicate_event_id(tmp_path: Path) -> None:
     path = events_file(session, execution.execution_id)
     original = path.read_text(encoding="utf-8")
     raw = json.loads(original.strip())
-    raw["event"] = "execution.completed"
-    raw["to_state"] = "completed"
-    raw["payload"] = {"acceptance_satisfied": True}
-    path.write_text(original if original.endswith("\n") else original + "\n", encoding="utf-8")
-    path.write_text(path.read_text(encoding="utf-8") + json.dumps(raw) + "\n", encoding="utf-8")
+    # Legal next step from draft. Dedup must drop it; an illegal target would hide a missing seen-set.
+    raw["event"] = "execution.initialized"
+    raw["from_state"] = None
+    raw["to_state"] = "initializing"
+    raw["payload"] = {}
+    assert raw["event_id"] == json.loads(original.strip())["event_id"]
+    text = original if original.endswith("\n") else original + "\n"
+    path.write_text(text + json.dumps(raw) + "\n", encoding="utf-8")
     rebuilt = service.rebuild(execution.execution_id)
     assert isinstance(rebuilt, Execution), rebuilt
     assert rebuilt.state == "draft"
