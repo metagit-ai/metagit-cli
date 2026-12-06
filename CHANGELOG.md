@@ -3,9 +3,13 @@
 ## Unreleased
 
 
+
+## [0.40.0] - 2026-12-06
+
+
+
 ### Added
 - `metagit execution` creates, lists, and inspects a durable execution, and pauses or resumes one that is already running. The commands call `ExecutionService` and do not launch a runtime. `metagit run` remains the routing ledger.
-
 
 ## [0.39.0] - 2026-12-06
 
