@@ -122,6 +122,23 @@ def test_truncated_last_line_is_quarantined(tmp_path: Path) -> None:
     assert store.quarantine() == [truncated]
 
 
+def test_append_quarantines_truncated_tail_before_new_event(tmp_path: Path) -> None:
+    """A torn suffix is quarantined before append, and the new event stays listed."""
+    session = str(tmp_path)
+    store = ExecutionEventStore(session, "EX-1")
+    assert isinstance(store.append(_event(event_id="evt-1")), ExecutionEvent)
+    path = events_file(session, "EX-1")
+    truncated = '{"event_id": "evt-trunc"'
+    path.write_text(path.read_text(encoding="utf-8") + truncated, encoding="utf-8")
+    appended = store.append(_event(event_id="evt-2", event="execution.started"))
+    assert isinstance(appended, ExecutionEvent)
+    assert appended.event_id == "evt-2"
+    listed = store.list_events()
+    assert isinstance(listed, list)
+    assert [item.event_id for item in listed] == ["evt-1", "evt-2"]
+    assert store.quarantine() == [truncated]
+
+
 def test_manifest_loads_after_atomic_save(tmp_path: Path) -> None:
     session = str(tmp_path)
     store = ManifestStore(session, "EX-1")

@@ -7,6 +7,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+from typing import IO
 
 from metagit.core.execution.models import SCHEMA_VERSION, ExecutionEvent
 from metagit.core.execution.paths import events_file
@@ -24,7 +25,11 @@ class ExecutionEventStore:
         self._path = events_file(session_root, execution_id)
 
     def append(self, event: ExecutionEvent) -> ExecutionEvent | Exception:
-        """Append one event. A duplicate ``event_id`` returns the stored event."""
+        """Append one event. A duplicate ``event_id`` returns the stored event.
+
+        A non-JSON tail is quarantined under this lock before the new record
+        is written on its own line.
+        """
         if event.schema_version != SCHEMA_VERSION:
             return ValueError(f"schema_version must be {SCHEMA_VERSION}")
         try:
@@ -36,9 +41,11 @@ class ExecutionEventStore:
                         fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
                 try:
                     handle.seek(0)
-                    existing = _find_event(handle.read(), event.event_id)
+                    text = handle.read()
+                    existing = _find_event(text, event.event_id)
                     if existing is not None:
                         return existing
+                    _quarantine_non_json_tail(handle, self._path, text)
                     handle.seek(0, os.SEEK_END)
                     handle.write(line)
                     handle.flush()
@@ -120,6 +127,32 @@ def _split_truncated_tail(text: str) -> tuple[str, str | None]:
             kept += "\n"
         return kept, lines[-1]
     return text, None
+
+
+def _quarantine_non_json_tail(handle: IO[str], path: Path, text: str) -> None:
+    """Drop a non-JSON final line into ``events.corrupt`` before an append.
+
+    The caller holds the exclusive lock on ``path``. Earlier lines stay in
+    place; only the torn tail is truncated so the next write starts a new line.
+    """
+    kept, corrupt = _split_truncated_tail(text)
+    if corrupt is None:
+        return
+    _append_corrupt(path.with_name("events.corrupt"), corrupt)
+    prefix = _prefix_without_corrupt_tail(text, corrupt, kept)
+    handle.truncate(len(prefix.encode("utf-8")))
+    if prefix and not prefix.endswith("\n"):
+        handle.write("\n")
+
+
+def _prefix_without_corrupt_tail(text: str, corrupt: str, kept: str) -> str:
+    """Return the file prefix that remains after a non-JSON final line."""
+    if text.endswith(corrupt):
+        return text[: -len(corrupt)]
+    terminated = f"{corrupt}\n"
+    if text.endswith(terminated):
+        return text[: -len(terminated)]
+    return kept
 
 
 def _append_corrupt(path: Path, line: str) -> None:
