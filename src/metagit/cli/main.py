@@ -56,9 +56,11 @@ from metagit.cli.commands.run import run_group
 from metagit.cli.commands.schedule import schedule_group
 from metagit.cli.commands.search import search
 from metagit.cli.commands.semantic import semantic_group
+from metagit.cli.commands.session import session_group
 from metagit.cli.commands.skills import skills
 from metagit.cli.commands.task import task_group
 from metagit.cli.commands.tui import tui_cmd
+from metagit.cli.commands.upstream import upstream_group
 from metagit.cli.commands.version_cmd import version_group
 from metagit.cli.commands.web import web
 from metagit.cli.commands.workspace import workspace
@@ -180,6 +182,8 @@ cli.add_command(api)
 cli.add_command(web)
 cli.add_command(search)
 cli.add_command(search, name="find")
+cli.add_command(session_group)
+cli.add_command(upstream_group)
 cli.add_command(prompt)
 cli.add_command(context)
 cli.add_command(completion_group)

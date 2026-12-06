@@ -77,8 +77,8 @@ metagit prompt workspace -k session-start --text-only -c .metagit.yml
 - Track sync outcomes in operations log resource.
 
 ### 4) Operational Memory
-- Before switching projects: `metagit_session_update` (notes + recent repos), optional `metagit_workspace_state_snapshot`.
-- After returning: `metagit_workspace_state_restore` when a snapshot was taken (metadata only; git tree is unchanged).
+- Before switching projects: `metagit session update --project P --agent-notes "..."` (or MCP `metagit_session_update`), optional `metagit workspace state snapshot`.
+- After returning: `metagit workspace state restore SNAPSHOT_ID` (or MCP `metagit_workspace_state_restore`) when a snapshot was taken (metadata only; git tree is unchanged).
 
 Maintain bounded local records of:
 - sync actions

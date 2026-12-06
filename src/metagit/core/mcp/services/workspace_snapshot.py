@@ -43,12 +43,24 @@ class WorkspaceSnapshotService:
         include_all_projects: bool = False,
         include_env_state: bool = True,
         link_session: bool = True,
+        storage_root: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Create a snapshot manifest for scoped repositories."""
-        store = SessionStore(workspace_root=workspace_root)
+        """Create a snapshot manifest for scoped repositories.
+
+        ``workspace_root`` is where repository checkouts are resolved.
+        ``storage_root`` is where ``.metagit/snapshots`` and session files
+        are written. They are the same directory unless a caller splits the
+        sync root from the manifest directory.
+        """
+        store_root = storage_root or workspace_root
+        store = SessionStore(workspace_root=store_root)
         meta = store.get_workspace_meta()
         active_project = project_name or meta.active_project
-        rows = self._index.build_index(config=config, workspace_root=workspace_root)
+        rows = self._index.build_index(
+            config=config,
+            workspace_root=workspace_root,
+            definition_root=store_root,
+        )
         scoped_rows = (
             rows
             if include_all_projects
@@ -79,7 +91,7 @@ class WorkspaceSnapshotService:
             env_key_names=env_key_names,
             session_ref=session_ref,
         )
-        self._write_snapshot(workspace_root=workspace_root, snapshot=snapshot)
+        self._write_snapshot(workspace_root=store_root, snapshot=snapshot)
         if link_session:
             store.link_snapshot(snapshot_id=snapshot_id, project_name=active_project)
         return snapshot.model_dump(mode="json")
@@ -92,9 +104,11 @@ class WorkspaceSnapshotService:
         *,
         switch_project: bool = True,
         restore_session: bool = True,
+        storage_root: Optional[str] = None,
     ) -> WorkspaceSnapshotRestoreResult:
         """Restore session metadata from a snapshot; does not mutate git state."""
-        snapshot = self._load_snapshot(workspace_root=workspace_root, snapshot_id=snapshot_id)
+        store_root = storage_root or workspace_root
+        snapshot = self._load_snapshot(workspace_root=store_root, snapshot_id=snapshot_id)
         if snapshot is None:
             return WorkspaceSnapshotRestoreResult(
                 ok=False,
@@ -117,11 +131,12 @@ class WorkspaceSnapshotService:
                 project_name=snapshot.active_project,
                 restore_session=restore_session,
                 save_previous=True,
+                session_root=store_root,
             )
         elif restore_session and snapshot.session_ref and snapshot.active_project:
-            session_path = Path(workspace_root) / snapshot.session_ref
+            session_path = Path(store_root) / snapshot.session_ref
             self._restore_session_file(
-                workspace_root=workspace_root,
+                workspace_root=store_root,
                 project_name=snapshot.active_project,
                 session_path=session_path,
             )

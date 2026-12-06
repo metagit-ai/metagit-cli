@@ -16,7 +16,7 @@ edges:
     condition: when implementing MCP runtime, tool schemas, resource handlers, or protocol behavior
   - target: patterns/INDEX.md
     condition: when starting a task — check the pattern index for a matching pattern file
-last_updated: 2026-11-02
+last_updated: 2026-12-05
 ---
 
 # Session Bootstrap
@@ -27,6 +27,7 @@ Then read this file fully before doing anything else in this session.
 
 ## Current Project State
 **Working:**
+- **CLI session, snapshot, impact, and upstream scan (2026-12-05, issue #108):** `metagit session update` (also `context session update`), `metagit workspace state snapshot|restore`, `metagit repo impact`, and `metagit upstream scan` call the existing MCP services. Session and snapshot files stay beside the manifest; repo paths resolve from the sync root. Pattern `.mex/patterns/cli-session-upstream-impact.md`.
 - **0.38.2 release gate (2026-11-03):** Semantic Release on `main` tags only when `## Unreleased` is non-empty. Notes already filed under `## [0.38.2]` do not count, and a changelog-only push is ignored. Pattern `.mex/patterns/update-release-workflow.md`.
 - **0.38.2 defect fixes (2026-11-02, `fix/release-0.38.2`):** Move and rename rewrite `graph.relationships` endpoints and encoded identities in the owning fragment; URL identities stay. `config validate` rejects a project-qualified repo that is not in that project. `config set` parses maps and lists, `config get` resolves printed paths, and `config patch` appends the supplied value and honours a file `save` key. List diffs match by name, id, or identity. `project repo add --tag` and repeated `-n` on `project repo move` are atomic. `merge integrate` takes a deletion when the target no longer has a regenerated path. Pattern `.mex/patterns/release-0382-defects.md`.
 - **0.38.1 defect fixes (2026-11-02, `fix/release-0.38.1`):** Split keeps original scalar text and classifies an inner newline as a value change. Worktree discovery uses the workspace sync path. Pull-request lookup prefers the manifest URL and names forge or lookup failures. `project` accepts `-c` after the subcommand, `--help` does not load a manifest, `dispatch-plan -p` fills `local_skills`, and duplicate-repo warnings print the manifest path. Pattern `.mex/patterns/release-0381-defects.md`.

@@ -77,6 +77,11 @@ metagit workspace health --json
 | Objective quick-note flags | `metagit context objective set --id obj-1 --status in_progress --left-off "done parser" --next "wire CLI" --blockers "none" --human-notes "handoff" --notes-file ./notes.txt` |
 | Objective field edit | `metagit context objective edit --id obj-1 --field status --value in_progress` |
 | Pause current work | `metagit context pause --title "Paused for handoff" --repo P/R --left-off "tests passing" --next "open PR"` |
+| Save session notes | `metagit session update --project P --agent-notes "..." --json` <!-- modality:session_update --> |
+| Snapshot workspace state | `metagit workspace state snapshot --json` <!-- modality:workspace_state_snapshot --> |
+| Restore snapshot metadata | `metagit workspace state restore SNAPSHOT_ID --json` |
+| Repo dependency impact | `metagit repo impact --project P --json` <!-- modality:repo_impact --> |
+| Upstream blocker scan | `metagit upstream scan "error text" --json` <!-- modality:upstream_scan --> |
 | Resume best objective | `metagit context resume --format detailed` (or `metagit context resume "substring" --json`) |
 | Request approval (CLI) | `echo '{"action":"repo_sync","requested_by":"agent","payload":{}}' \| metagit context approval request` |
 | List pending approvals | `metagit context approval list --json` |

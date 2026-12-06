@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-
+### Added
+- `metagit session update` writes project session notes to `.metagit/sessions` beside the manifest (`metagit context session update` is the same command). `metagit workspace state snapshot` and `metagit workspace state restore` save and reload that metadata without changing git branches. `metagit repo impact` lists manifest dependency edges from a project. `metagit upstream scan` ranks managed repositories and file hits for a blocker. These are the shell forms of `metagit_session_update`, `metagit_workspace_state_snapshot`, `metagit_workspace_state_restore`, `metagit_cross_project_dependencies`, and `metagit_upstream_hints`.
 
 ## [0.38.2] - 2026-11-03
 

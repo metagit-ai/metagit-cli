@@ -512,6 +512,11 @@ Doc: `docs/reference/aos.md`. MCP: `metagit_aos_status|doctor|next` (+ `metagit_
 |------|---------|
 | Maintenance health | `metagit workspace health --json` |
 | Readiness summary | `metagit workspace summary --json` |
+| Session notes | `metagit session update --project P --agent-notes "..." --json` |
+| State snapshot | `metagit workspace state snapshot --json` |
+| State restore | `metagit workspace state restore SNAPSHOT_ID --json` |
+| Manifest impact | `metagit repo impact --project P --json` |
+| Upstream scan | `metagit upstream scan "blocker" --preset terraform --json` |
 
 Doc: `docs/reference/workspace-discovery.md`. MCP health: `metagit_workspace_health_check` (summary MCP deferred).
 
