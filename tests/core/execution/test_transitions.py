@@ -206,6 +206,16 @@ def test_original_goal_cannot_be_replaced() -> None:
         execution.model_copy(update={"original_goal": "a different goal"})
 
 
+def test_copy_rejects_replaced_original_goal() -> None:
+    execution = _execution()
+    with pytest.raises(ValueError):
+        execution.copy(update={"original_goal": "replaced"})
+    assert execution.original_goal == "ship the framework"
+    copied = execution.copy(update={"name": "renamed"})
+    assert copied.name == "renamed"
+    assert copied.original_goal == "ship the framework"
+
+
 def test_event_name_must_be_non_empty() -> None:
     with pytest.raises(ValidationError):
         _event(event="")

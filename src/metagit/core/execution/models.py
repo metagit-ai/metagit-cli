@@ -96,6 +96,20 @@ class Execution(BaseModel):
             raise ValueError("original_goal cannot be replaced")
         return super().model_copy(update=update, deep=deep)
 
+    def copy(
+        self,
+        *,
+        include: Any = None,
+        exclude: Any = None,
+        update: Mapping[str, Any] | None = None,
+        deep: bool = False,
+    ) -> Execution:
+        """Copy the execution. Replacing ``original_goal`` is rejected."""
+        guarded = self.model_copy(update=update, deep=deep)
+        if include is None and exclude is None:
+            return guarded
+        return super().copy(include=include, exclude=exclude, update=update, deep=deep)
+
 
 class ExecutionObjective(BaseModel):
     """One ordered objective inside an execution."""
