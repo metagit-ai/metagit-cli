@@ -16,7 +16,7 @@ edges:
     condition: when implementing changes across CLI, core services, and tests
   - target: context/mcp-runtime.md
     condition: when task scope includes MCP tools, resources, stdio runtime, or sampling
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 
 # Architecture
@@ -40,7 +40,7 @@ Testing flow is pytest-driven from `tests/` with focused unit tests per core mod
 - **MCP runtime (`metagit.core.mcp.*`)** — stdio JSON-RPC server for tools/resources with state-aware gating, workspace path search/index, managed-repo search (`metagit_repo_search`), organization index search (`metagit_org_search`), upstream hints, repo ops, bootstrap sampling flow, objective/session collaboration tools, and `metagit_campaign_context`.
 - **Managed repo search (`metagit.core.project.search_service`, `search_models`)** — ranks `.metagit.yml` workspace repos with tags/status; shared by CLI, MCP, and the local HTTP API.
 - **Local HTTP API (`metagit.core.api.server`)** — optional `ThreadingHTTPServer` with read-only JSON routes for the same managed-repo search and resolve semantics.
-- **Local Web ops API (`metagit.core.web.*`)** — localhost-only v3 ops endpoints for workspace maintenance plus objective/session workflows (`/v3/ops/objectives*`, `/v3/ops/session*`) used by the SPA.
+- **Local Web ops API (`metagit.core.web.*`)** — localhost-only v3 ops endpoints for workspace maintenance plus objective/session workflows (`/v3/ops/objectives*`, `/v3/ops/session*`) used by the SPA. Execution observatory routes (`/v3/executions`) read `ExecutionService` and do not keep a second execution store.
 - **Agents SPA surface (`web/src/pages/AgentsPage.tsx`)** — one route with `Templates`, `Objectives`, and `Sessions` sub-tabs; the page combines agent catalog calls (`/v3/agents/*`) with objective/session ops endpoints (`/v3/ops/objectives*`, `/v3/ops/session*`) and uses client-side polling controls for lightweight live updates.
 
 ## External Dependencies

@@ -6,6 +6,8 @@ import ThemeProvider from './theme/ThemeProvider'
 import AppconfigPage from './pages/AppconfigPage'
 import MetagitConfigPage from './pages/MetagitConfigPage'
 import AgentsPage from './pages/AgentsPage'
+import ExecutionDetailPage from './pages/ExecutionDetailPage'
+import ExecutionsPage from './pages/ExecutionsPage'
 import WorkspacePage from './pages/WorkspacePage'
 import './App.css'
 
@@ -34,6 +36,8 @@ export default function App() {
                   <TerrainPage />
                 </Suspense>
               } />
+              <Route path="/executions" element={<ExecutionsPage />} />
+              <Route path="/executions/:executionId" element={<ExecutionDetailPage />} />
               <Route path="/agents" element={<AgentsPage />} />
               <Route path="/config/metagit" element={<MetagitConfigPage />} />
               <Route path="/config/appconfig" element={<AppconfigPage />} />

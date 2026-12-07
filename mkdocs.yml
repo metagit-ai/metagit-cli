@@ -47,6 +47,7 @@ nav:
     - 'Metagit agent templates': 'reference/metagit-agent.md'
     - 'Modality feature registry': 'reference/modality-feature-registry.md'
     - 'Metagit Web UI': 'reference/metagit-web.md'
+    - 'Execution observatory': 'reference/execution-observatory.md'
     - 'CI targets': 'reference/ci-targets.md'
     - 'Skills': 'skills.md'
 markdown_extensions:

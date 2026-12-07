@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+### Added
 
+- The web UI lists durable executions at `/executions` and opens one at `/executions/{id}`. The pages read `ExecutionService` through `/v3/executions`. Verified progress counts only objectives in state `passed`. Reported progress and Git lineage stay unavailable. Pause and resume use the existing transition rules. A server-sent event stream at `/v3/executions/{id}/stream` delivers new events, and the page polls if the stream drops.
 
 ## [0.40.0] - 2026-12-06
 

@@ -95,6 +95,10 @@ curl -sS -X POST http://127.0.0.1:8787/v3/ops/open \
   -d '{"path":"/absolute/path/to/managed/repo"}'
 ```
 
+### Executions
+
+**Executions** (`/executions`) lists durable executions from `.metagit/executions/`. Open one at `/executions/{id}` to see objectives, verified versus estimated progress, and the event log. Reported progress and Git lineage stay unavailable until the store records them. Pause and resume call `ExecutionService`. Live updates use `GET /v3/executions/{id}/stream`, then poll if the stream fails. See [execution-observatory.md](execution-observatory.md).
+
 ### Agents catalog
 
 **Agents** (`/agents`) lists bundled agent archetypes from `GET /v3/agents/catalog`.

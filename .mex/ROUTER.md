@@ -16,7 +16,7 @@ edges:
     condition: when implementing MCP runtime, tool schemas, resource handlers, or protocol behavior
   - target: patterns/INDEX.md
     condition: when starting a task — check the pattern index for a matching pattern file
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 
 # Session Bootstrap
@@ -27,6 +27,7 @@ Then read this file fully before doing anything else in this session.
 
 ## Current Project State
 **Working:**
+- **Execution observatory (2026-12-07):** `metagit web serve` shows durable executions at `/executions` and `/executions/{id}`. HTTP routes are `/v3/executions`. The pages read `ExecutionService` and the event log. They do not store a second manifest. Verified progress counts only `passed` objectives. Reported progress, evidence items, and Git lineage are unavailable until the store records them. Pause and resume call the service. Live updates use `GET /v3/executions/{id}/stream` and fall back to polling. Reference [docs/reference/execution-observatory.md](../docs/reference/execution-observatory.md).
 - **Execution framework phase 1 (2026-12-06, `feat/execution-framework-phase1`):** `metagit.core.execution` stores the execution aggregate under the session root at `.metagit/executions/<id>/`. The audit log is `events.jsonl`. CLI `metagit execution` inspects an execution and can pause or resume it. Pause is only `running` → `paused`. There is no agent runtime. Assessment [docs/superpowers/specs/2026-12-06-execution-framework-assessment.md](../docs/superpowers/specs/2026-12-06-execution-framework-assessment.md). Pattern `.mex/patterns/execution-framework.md`.
 - **CLI session, snapshot, impact, and upstream scan (2026-12-05, issue #108):** `metagit session update` (also `context session update`), `metagit workspace state snapshot|restore`, `metagit repo impact`, and `metagit upstream scan` call the existing MCP services. Session and snapshot files stay beside the manifest; repo paths resolve from the sync root. Pattern `.mex/patterns/cli-session-upstream-impact.md`.
 - **0.38.2 release gate (2026-11-03):** Semantic Release on `main` tags only when `## Unreleased` is non-empty. Notes already filed under `## [0.38.2]` do not count, and a changelog-only push is ignored. Pattern `.mex/patterns/update-release-workflow.md`.
