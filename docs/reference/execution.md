@@ -27,3 +27,5 @@ metagit execution resume --id ID
 `status` prints the execution id, state, profile, and verified progress. `status` and `events` only read the record. `pause` succeeds only from `running`. `resume` succeeds only from `paused` and moves that execution to `running`. This group cannot move an execution to `completed`.
 
 Records are written under `.metagit/executions/` at the manifest root.
+
+The web observatory reads those same records. Open `metagit web serve` and go to `/executions`. Pause and resume on that page call this service. See [execution-observatory.md](execution-observatory.md).

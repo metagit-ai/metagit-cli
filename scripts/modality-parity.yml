@@ -1143,7 +1143,7 @@ features:
             contains: "modality:repo_impact"
 
   - id: execution_framework
-    description: Durable execution records with inspect, pause, and resume commands
+    description: Durable execution records with inspect, pause, resume, and the web observatory
     service: metagit.core.execution.service.ExecutionService
     reference_doc: docs/reference/execution.md
     surfaces:
@@ -1153,6 +1153,12 @@ features:
             contains: '@execution_group.command("create")'
           - path: src/metagit/cli/main.py
             contains: execution_group
+      web:
+        markers:
+          - path: src/metagit/core/web/execution_handler.py
+            contains: /v3/executions
+          - path: web/src/App.tsx
+            contains: /executions
       documentation:
         markers:
           - path: docs/reference/execution.md

@@ -16,6 +16,7 @@ from metagit.core.api.layout_handler import LayoutApiHandler
 from metagit.core.appconfig import load_config as load_appconfig
 from metagit.core.web.agent_handler import AgentWebHandler
 from metagit.core.web.config_handler import ConfigWebHandler
+from metagit.core.web.execution_handler import ExecutionWebHandler
 from metagit.core.web.ops_handler import OpsWebHandler
 from metagit.core.web.static_handler import StaticWebHandler
 
@@ -71,6 +72,7 @@ def build_web_server(
         workspace_root=workspace_root,
     )
     agent_handler = AgentWebHandler(manifest_root=root_resolved)
+    execution_handler = ExecutionWebHandler(session_root=root_resolved)
 
     class ReusableThreadingHTTPServer(ThreadingHTTPServer):
         allow_reuse_address = True
@@ -94,8 +96,25 @@ def build_web_server(
         def do_PUT(self) -> None:
             self._dispatch("PUT")
 
+        def _start_sse(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+
         def _dispatch(self, method: str) -> None:
             parsed = urlparse(self.path)
+            if execution_handler.open_stream(
+                method,
+                parsed.path,
+                parsed.query,
+                dict(self.headers.items()),
+                self._json,
+                self._start_sse,
+                self.wfile,
+            ):
+                return
             events_job_id = ops_handler.sync_events_job_id(method, parsed.path)
             if events_job_id is not None:
                 self.send_response(200)
@@ -109,6 +128,15 @@ def build_web_server(
             length = int(self.headers.get("Content-Length", "0") or "0")
             body = self.rfile.read(length) if length > 0 else b""
             request_headers = dict(self.headers.items())
+
+            if execution_handler.handle(
+                method,
+                parsed.path,
+                parsed.query,
+                body,
+                self._json,
+            ):
+                return
 
             if agent_handler.handle(
                 method,

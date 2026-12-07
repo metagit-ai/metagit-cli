@@ -44,6 +44,9 @@ export default function Layout() {
           <NavLink to="/terrain" className={navLinkClass}>
             Repository Terrain
           </NavLink>
+          <NavLink to="/executions" className={navLinkClass}>
+            Executions
+          </NavLink>
           <NavLink to="/agents" className={navLinkClass}>
             Agents
           </NavLink>

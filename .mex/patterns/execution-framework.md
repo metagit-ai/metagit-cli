@@ -16,7 +16,7 @@ edges:
     condition: when tempted to launch work from aos next
   - target: modality-feature-registry.md
     condition: when the execution CLI becomes user-visible
-last_updated: 2026-12-06
+last_updated: 2026-12-07
 ---
 
 # Execution framework
@@ -27,8 +27,8 @@ Read [docs/superpowers/specs/2026-12-06-execution-framework-assessment.md](../..
 
 ## Steps
 
-1. Confirm the work is an accepted phase from that spec. Phase 1 is models, transitions, JSONL, manifest rebuild, and inspect/pause/resume CLI only.
-2. Put new code in `src/metagit/core/execution/`. Keep Click handlers in `src/metagit/cli/commands/execution.py`.
+1. Confirm the work is an accepted phase from that spec, or the observatory in [docs/reference/execution-observatory.md](../../docs/reference/execution-observatory.md). Phase 1 is models, transitions, JSONL, manifest rebuild, and inspect/pause/resume CLI. The observatory only reads that store and calls pause or resume.
+2. Put execution logic in `src/metagit/core/execution/`. Keep Click handlers in `src/metagit/cli/commands/execution.py`. Keep HTTP in `src/metagit/core/web/execution_handler.py`. Do not write `events.jsonl` from the web handler.
 3. Register the group as `execution`. Leave `metagit run` as the routing ledger.
 4. Return `ValueError` or `Exception` from services. Do not let a worker result set `passed` or `completed`.
 5. Store state under the session root `.metagit/executions/<id>/`. That directory is gitignored.
@@ -40,6 +40,8 @@ Read [docs/superpowers/specs/2026-12-06-execution-framework-assessment.md](../..
 - `AosService` is a façade. Do not import a runtime from it.
 - `WorkspaceEventService` is a projection, not the audit log. Replay `events.jsonl`.
 - Hermes is an install target in this repo, not a task API. Core execution code must not import a Hermes adapter.
+- The observatory must not invent reported progress, evidence, or Git lineage. Return null or `available: false` with the reason from `projection.py`.
+- `runtime` in the web API is the stored `profile`.
 - `.cursorrules` says 2-space indent. The tree uses 4 spaces. Match the tree.
 - GitNexus for this repo was stale at assessment time (index `a6ce61cd`, 2026-09-07). Refresh it before impact-analysis on new symbols.
 
