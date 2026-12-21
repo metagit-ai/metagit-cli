@@ -2,7 +2,9 @@
 
 ## Unreleased
 
+### Removed
 
+- Dropped the unused `litellm` core dependency (never imported; carried PYSEC-2026-4066 and GHSA-g5ff-637f-6q2m at the pinned 1.85.1). The optional `crewai` extra still resolves litellm independently.
 
 ## [0.41.0] - 2026-12-07
 
